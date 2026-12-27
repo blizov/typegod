@@ -2,6 +2,8 @@ name: APK
 on:
   push: { branches: [main, beta] }
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,3 +21,11 @@ jobs:
           CHANNEL=${{ github.ref_name == 'beta' && 'beta' || 'stable' }} ABI=arm64-v8a KEYSTORE="$RUNNER_TEMP/ks" OUT="$PWD/out" bash build.sh
       - uses: actions/upload-artifact@v4
         with: { name: TypeGod, path: out/*.apk }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+          FLAGS=""; TAG="v$V"; APK=out/TypeGod-stable.apk
+          if [ "$GITHUB_REF_NAME" = beta ]; then FLAGS=--prerelease; TAG="v$V-beta"; APK=out/TypeGod-beta.apk
+          elif [ "$GITHUB_REF_NAME" != main ]; then exit 0; fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "TypeGod $TAG" --generate-notes $FLAGS
