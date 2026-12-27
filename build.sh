@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-pkg install -y openjdk-17 aapt2 d8 apksigner clang zip unzip wget
+command -v pkg >/dev/null && pkg install -y openjdk-17 aapt2 d8 apksigner clang zip unzip wget
 
 SDK="${HOME:?}/km-sdk"
 JAR="$SDK/android.jar"
@@ -29,22 +29,26 @@ for m in api provider aidl shared; do
     LIBS="$LIBS $lib"
 done
 
-ABI="$(getprop ro.product.cpu.abi)"
+ABI="${ABI:-$(getprop ro.product.cpu.abi)}"
+CHANNEL="${CHANNEL:-stable}"
+KS="${KEYSTORE:-$SDK/debug.keystore}"
 rm -rf ./build && mkdir -p build/classes build/dex "build/lib/$ABI"
+cp AndroidManifest.xml build/AndroidManifest.xml
+[ "$CHANNEL" != beta ] || sed -i 's/android:name="\./android:name="com.km.mapper./g; s/package="com.km.mapper"/package="com.km.mapper.beta"/; s/com\.km\.mapper\.shizuku/com.km.mapper.beta.shizuku/; s/android:label="TypeGod"/android:label="TypeGod Beta"/' build/AndroidManifest.xml
 aapt2 compile --dir res -o build/res.zip
-aapt2 link -I "$JAR" --manifest AndroidManifest.xml -o build/unsigned.apk build/res.zip
+aapt2 link -I "$JAR" --manifest build/AndroidManifest.xml -o build/unsigned.apk build/res.zip
 javac -encoding utf-8 -source 8 -target 8 -classpath "$JAR:$(echo $LIBS | tr ' ' ':')" \
     -d build/classes $(find src -name '*.java')
 d8 --min-api 30 --lib "$JAR" --output build/dex $(find build/classes -name '*.class') $LIBS
-clang -O2 -Wall -o "build/lib/$ABI/libkminput.so" jni/input.c
+${CC:-clang} -O2 -Wall -o "build/lib/$ABI/libkminput.so" jni/input.c
 (cd build/dex && zip -q ../unsigned.apk classes.dex)
 (cd build && zip -qr unsigned.apk lib)
 
-[ -f "$SDK/debug.keystore" ] || keytool -genkeypair -keystore "$SDK/debug.keystore" \
+[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" \
     -storepass android -keypass android -alias km -keyalg RSA -keysize 2048 -validity 10000 -dname CN=km
-apksigner sign --ks "$SDK/debug.keystore" --ks-pass pass:android --out build/km.apk build/unsigned.apk
+apksigner sign --ks "$KS" --ks-pass pass:android --out build/km.apk build/unsigned.apk
 
-OUT=/sdcard/Download/TypeGod
+OUT="${OUT:-/sdcard/Download/TypeGod}"
 mkdir -p "$OUT"
-cp build/km.apk "$OUT/TypeGod.apk"
-echo "Готово: установите $OUT/TypeGod.apk"
+cp build/km.apk "$OUT/TypeGod-$CHANNEL.apk"
+echo "Готово: установите $OUT/TypeGod-$CHANNEL.apk"

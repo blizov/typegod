@@ -33,15 +33,24 @@ final class ServerRunner {
         synchronized (lines) { lines.clear(); }
         state = null;
         // exec 2>&1 в начале: ошибки cp и chmod тоже попадут в журнал
+        String helper = c.getPackageName().endsWith(".beta") ? "kmbeta" : "kminput";
+        String remote = "/data/local/tmp/" + helper + "-patch.jar";
+        byte[] patch = Updater.verifiedPatch(c);    // null, если патча нет или подпись неверна
         String command = "exec 2>&1; echo 'Запуск сервера'; "
-                + "pkill -x kminput; rm -f /data/local/tmp/kminput; "
-                + "cp '" + app.nativeLibraryDir + "/libkminput.so' /data/local/tmp/kminput && "
-                + "chmod 700 /data/local/tmp/kminput && "
-                + "CLASSPATH='" + app.sourceDir + "' "
-                + "exec app_process /system/bin com.km.mapper.Server";
+                + "pkill -x " + helper + "; rm -f /data/local/tmp/" + helper + "; "
+                + "cp '" + app.nativeLibraryDir + "/libkminput.so' /data/local/tmp/" + helper + " && "
+                + "chmod 700 /data/local/tmp/" + helper + " && "
+                + (patch == null ? "" : "rm -f " + remote + "; head -c " + patch.length
+                        + " > " + remote + " && chmod 400 " + remote + " && ")
+                + "CLASSPATH='" + (patch == null ? "" : remote + ":") + app.sourceDir + "' "
+                + "exec app_process /system/bin com.km.mapper.Server " + c.getPackageName();
         try {
             process = shell(command, "");
             final Process started = process;
+            if (patch != null) {
+                process.getOutputStream().write(patch);
+                process.getOutputStream().flush();
+            }
             new Thread(() -> read(started)).start();
         } catch (Exception e) {
             add("Не удалось запустить сервер: " + e);

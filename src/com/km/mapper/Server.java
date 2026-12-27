@@ -16,7 +16,7 @@ import java.util.*;
  * Под LOCK нельзя обращаться к файлам и печатать: это задерживает ввод.
  */
 public class Server {
-    static final File CONFIG = new File("/sdcard/Android/data/com.km.mapper/files/config.txt");
+    static File CONFIG = new File("/sdcard/Android/data/com.km.mapper/files/config.txt");
     static final Object LOCK = new Object();
 
     static final int RECORD = 16;           // см. struct record в input.c
@@ -81,13 +81,15 @@ public class Server {
     static boolean injectFailed;
 
     public static void main(String[] args) throws Exception {
+        String pkg = args.length > 0 ? args[0] : "com.km.mapper";
+        CONFIG = new File("/sdcard/Android/data/" + pkg + "/files/config.txt");
         initReflection();
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         } catch (RuntimeException e) {
             System.out.println("Повышенный приоритет недоступен, работаем с обычным");
         }
-        Process helper = new ProcessBuilder("/data/local/tmp/kminput")
+        Process helper = new ProcessBuilder(pkg.endsWith(".beta") ? "/data/local/tmp/kmbeta" : "/data/local/tmp/kminput")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         helperIn = helper.getOutputStream();
         updateSize();

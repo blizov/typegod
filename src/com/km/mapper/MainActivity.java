@@ -70,6 +70,9 @@ public class MainActivity extends Activity {
     private View backdrop;              // фон, который преломляют стеклянные элементы
     private LinearLayout home, configs;
     private Button homeTab, configsTab;
+    private LinearLayout settings;
+    private View settingsTab;
+    private int tab;
     private Dialog dialog;
     private FrameLayout root;
     private View note;                  // всплывающее сообщение
@@ -98,14 +101,17 @@ public class MainActivity extends Activity {
         configs = page();
         pages.addView(home);
         pages.addView(configs);
+        settings = page();
+        pages.addView(settings);
         scroll.addView(pages);
         buildHome();
 
         LinearLayout tabs = new LinearLayout(this);
         int gap = Glass.dp(this, 8);
         tabs.setPadding(gap, gap, gap, gap);
-        homeTab = button(tabs, "Главная", "ic_home", () -> openTab(false));
-        configsTab = button(tabs, "Конфиги", "ic_folder", () -> openTab(true));
+        homeTab = button(tabs, "Главная", "ic_home", () -> openTab(0));
+        configsTab = button(tabs, "Конфиги", "ic_folder", () -> openTab(1));
+        settingsTab = button(tabs, "Настройки", "ic_edit", () -> openTab(2));
 
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
@@ -116,7 +122,8 @@ public class MainActivity extends Activity {
         root.addView(backdrop);
         root.addView(screen);
         setContentView(root);
-        openTab(state != null && state.getBoolean("configs"));
+        openTab(state != null ? state.getInt("tab") : 0);
+        Updater.check(this, result -> { });
 
         // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
         String missing = report(false);
@@ -136,7 +143,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("configs", configs.getVisibility() == View.VISIBLE);
+        out.putInt("tab", tab);
     }
 
     private LinearLayout page() {
@@ -147,16 +154,19 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    private void openTab(boolean showConfigs) {
-        if (showConfigs) buildConfigs();
-        View page = showConfigs ? configs : home;
-        home.setVisibility(showConfigs ? View.GONE : View.VISIBLE);
-        configs.setVisibility(showConfigs ? View.VISIBLE : View.GONE);
-        homeTab.setAlpha(showConfigs ? 0.5f : 1);
-        configsTab.setAlpha(showConfigs ? 1 : 0.5f);
+    private void openTab(int which) {
+        tab = which;
+        if (which == 1) buildConfigs();
+        if (which == 2) buildSettings();
+        View[] all = {home, configs, settings};
+        View[] buttons = {homeTab, configsTab, settingsTab};
+        for (int i = 0; i < 3; i++) {
+            all[i].setVisibility(i == which ? View.VISIBLE : View.GONE);
+            buttons[i].setAlpha(i == which ? 1 : 0.5f);
+        }
         scroll.scrollTo(0, 0);
-        page.setAlpha(0);
-        page.animate().alpha(1).setDuration(180);
+        all[which].setAlpha(0);
+        all[which].animate().alpha(1).setDuration(180);
     }
 
     private void buildHome() {
@@ -215,8 +225,28 @@ public class MainActivity extends Activity {
             if (log.isEmpty()) toast("Крашей не записано");
             else copy(log);
         });
-    
-        card = card(home);
+    }
+
+    // ---------- вкладка настроек ----------
+
+    private void buildSettings() {
+        settings.removeAllViews();
+        LinearLayout card = card(settings);
+        card.addView(text("Версия", 20));
+        card.addView(text(Updater.describe(this), 15));
+        TextView result = text(Updater.status, 15);
+        card.addView(result);
+        button(card, "Проверить обновления", "ic_check", () -> {
+            result.setText("Проверяю…");
+            Updater.check(this, value -> {
+                if (tab == 2) buildSettings();
+            });
+        });
+        if (Updater.newApk != null) button(card, "Скачать новую версию", "ic_save",
+                () -> browse(Updater.newApk));
+        button(card, "Репозиторий на GitHub", "ic_open", () -> browse(Updater.REPO));
+
+        card = card(settings);
         card.addView(text("Дизайн", 20));
         for (int t = 0; t < Glass.THEMES.length; t++) {
             final int theme = t;
@@ -228,6 +258,14 @@ public class MainActivity extends Activity {
                         recreate();
                     });
             if (Glass.theme == t) Glass.primary(choice);
+        }
+    }
+
+    private void browse(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (android.content.ActivityNotFoundException e) {
+            toast("Нет браузера");
         }
     }
 
