@@ -187,9 +187,7 @@ public class RangeActivity extends Activity {
         preset = file == null ? null : name;
         if (file != null) {
             Config c = Config.load(file);
-            if (c != null && c.macros() > Limits.MACROS)
-                toast("В пресете больше " + Limits.MACROS + " макросов");
-            else if (applyPreset()) {
+            if (applyPreset()) {
                 signature = "";
                 refresh();
                 return;

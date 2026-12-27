@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
             + "горизонтально. Включите панель, нажмите ▶ Старт и пройдите пункты списка.\n\n"
             + "КОНФИГИ\n"
             + "Вкладка «Конфиги»: сохранить раскладку под именем, применить, перезаписать, "
-            + "переименовать, удалить. Не больше 2 конфигов и 8 макросов в раскладке.\n\n"
+            + "переименовать, удалить.\n\n"
             + "КУРСОР\n"
             + "Старт или L захватывают мышь и клавиатуру (мелькнёт зелёная точка), "
             + "Стоп или L отпускают. Пока маппер остановлен, мышь двигает свой курсор: "
@@ -247,14 +247,10 @@ public class MainActivity extends Activity {
         List<Profiles.Profile> saved = store.list();
 
         LinearLayout card = card(configs);
-        card.addView(text("Сохранено " + saved.size() + " из " + Limits.PROFILES, 20));
+        card.addView(text("Сохранено: " + saved.size(), 20));
         card.addView(text("Раскладка настраивается в игре через кружок ⌨, а здесь "
                 + "сохраняется под своим именем.", 14));
         button(card, "Сохранить текущую раскладку", "ic_save", () -> {
-            if (saved.size() >= Limits.PROFILES) {
-                toast("Не больше " + Limits.PROFILES + " конфигов: удалите или перезапишите");
-                return;
-            }
             Config now = currentLayout();
             if (now != null) askName("Новый конфиг", "", name -> {
                 store.create(name, now);
@@ -303,10 +299,6 @@ public class MainActivity extends Activity {
         Config next = Config.load(p.file);
         if (next == null) {
             toast("Файл конфига повреждён");
-            return;
-        }
-        if (next.macros() > Limits.MACROS) {
-            toast("В конфиге больше " + Limits.MACROS + " макросов");
             return;
         }
         Config now = Config.load(layoutFile());

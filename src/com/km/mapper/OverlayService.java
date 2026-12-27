@@ -847,20 +847,10 @@ public class OverlayService extends Service {
                         render();
                         return;
                     }
-            if (type.equals("macro") && macroLimit()) return;
             placing = type;
             selected = null;
             waiting = -1;
             render();
-        }
-
-        private boolean macroLimit() {
-            if (cfg.macros() < Limits.MACROS)
-                return false;
-            selected = null;
-            message = "Не больше " + Limits.MACROS + " макросов";
-            render();
-            return true;
         }
 
         private void assign() {
