@@ -17,7 +17,7 @@ import java.util.*;
 
 /**
  * Тестовый полигон: раскладка на весь экран, вертикально и горизонтально, с проверками.
- * Только читает касания, которые приходят окну; баннера тут нет, как и во время игры.
+ * Только читает касания, которые приходят окну.
  */
 public class RangeActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -187,8 +187,8 @@ public class RangeActivity extends Activity {
         preset = file == null ? null : name;
         if (file != null) {
             Config c = Config.load(file);
-            if (c != null && !Subscription.active(this) && c.macros() > Subscription.FREE_MACROS)
-                toast("В пресете больше " + Subscription.FREE_MACROS + " макросов: нужна подписка");
+            if (c != null && c.macros() > Limits.MACROS)
+                toast("В пресете больше " + Limits.MACROS + " макросов");
             else if (applyPreset()) {
                 signature = "";
                 refresh();

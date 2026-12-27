@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
             + "горизонтально. Включите панель, нажмите ▶ Старт и пройдите пункты списка.\n\n"
             + "КОНФИГИ\n"
             + "Вкладка «Конфиги»: сохранить раскладку под именем, применить, перезаписать, "
-            + "переименовать, удалить. Без подписки 2 конфига и 8 макросов в раскладке.\n\n"
+            + "переименовать, удалить. Не больше 2 конфигов и 8 макросов в раскладке.\n\n"
             + "КУРСОР\n"
             + "Старт или L захватывают мышь и клавиатуру (мелькнёт зелёная точка), "
             + "Стоп или L отпускают. Пока маппер остановлен, мышь двигает свой курсор: "
@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
         scroll.addView(pages);
         buildHome();
 
-        LinearLayout tabs = new LinearLayout(this);     // сверху, подальше от баннера
+        LinearLayout tabs = new LinearLayout(this);
         int gap = Glass.dp(this, 8);
         tabs.setPadding(gap, gap, gap, gap);
         homeTab = button(tabs, "Главная", "ic_home", () -> openTab(false));
@@ -112,7 +112,6 @@ public class MainActivity extends Activity {
         screen.setFitsSystemWindows(true);
         screen.addView(tabs);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!Subscription.active(this)) screen.addView(new AdBanner(this, backdrop));
         root = new FrameLayout(this);
         root.addView(backdrop);
         root.addView(screen);
@@ -246,16 +245,14 @@ public class MainActivity extends Activity {
         configs.removeAllViews();
         Profiles store = profiles();
         List<Profiles.Profile> saved = store.list();
-        boolean paid = Subscription.active(this);
 
         LinearLayout card = card(configs);
-        card.addView(text(paid ? "Сохранено: " + saved.size()
-                : "Сохранено " + saved.size() + " из " + Subscription.FREE_PROFILES, 20));
+        card.addView(text("Сохранено " + saved.size() + " из " + Limits.PROFILES, 20));
         card.addView(text("Раскладка настраивается в игре через кружок ⌨, а здесь "
                 + "сохраняется под своим именем.", 14));
         button(card, "Сохранить текущую раскладку", "ic_save", () -> {
-            if (!paid && saved.size() >= Subscription.FREE_PROFILES) {
-                askKey();
+            if (saved.size() >= Limits.PROFILES) {
+                toast("Не больше " + Limits.PROFILES + " конфигов: удалите или перезапишите");
                 return;
             }
             Config now = currentLayout();
@@ -291,11 +288,6 @@ public class MainActivity extends Activity {
                     () -> store.delete(p.file)));
         }
 
-        card = card(configs);
-        card.addView(text("Подписка", 20));
-        card.addView(text("Больше " + Subscription.FREE_PROFILES + " конфигов и "
-                + Subscription.FREE_MACROS + " макросов, без рекламы.", 14));
-        button(card, "Ввести ключ подписки", "ic_key", this::askKey);
     }
 
     private Config currentLayout() {
@@ -313,8 +305,8 @@ public class MainActivity extends Activity {
             toast("Файл конфига повреждён");
             return;
         }
-        if (!Subscription.active(this) && next.macros() > Subscription.FREE_MACROS) {
-            askKey();
+        if (next.macros() > Limits.MACROS) {
+            toast("В конфиге больше " + Limits.MACROS + " макросов");
             return;
         }
         Config now = Config.load(layoutFile());
@@ -354,12 +346,6 @@ public class MainActivity extends Activity {
             if (name.isEmpty()) toast("Введите название");
             else attempt(() -> action.run(name));
         }, "Отмена");
-    }
-
-    private void askKey() {
-        EditText field = field("Ключ подписки", "", 64);
-        present("Нужна подписка", field, "Активировать",
-                () -> toast("Проверка ключей пока не подключена"), "Закрыть");
     }
 
     private EditText field(String hint, String value, int max) {

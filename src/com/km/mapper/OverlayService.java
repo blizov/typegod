@@ -855,10 +855,10 @@ public class OverlayService extends Service {
         }
 
         private boolean macroLimit() {
-            if (Subscription.active(getContext()) || cfg.macros() < Subscription.FREE_MACROS)
+            if (cfg.macros() < Limits.MACROS)
                 return false;
             selected = null;
-            message = "Без подписки не более " + Subscription.FREE_MACROS + " макросов";
+            message = "Не больше " + Limits.MACROS + " макросов";
             render();
             return true;
         }
