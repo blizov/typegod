@@ -1,0 +1,13 @@
+build/
+*.apk
+*.class
+*.jar
+*.aar
+
+# ключи и секреты не коммитить
+*.keystore
+*.jks
+*.pem
+*.key
+*.env
+secrets*

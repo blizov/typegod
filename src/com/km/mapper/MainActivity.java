@@ -1,0 +1,523 @@
+package com.km.mapper;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
+import android.text.InputFilter;
+import android.view.View;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.InputDevice;
+import android.widget.*;
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import rikka.shizuku.Shizuku;
+
+public class MainActivity extends Activity {
+    private static final String SHIZUKU = "moe.shizuku.privileged.api";
+    private static final String GUIDE =
+            "ОДИН РАЗ\n"
+            + "1. Установите Shizuku.\n"
+            + "2. Разрешите TypeGod показ поверх окон и уведомления. Если переключатель серый: "
+            + "Настройки > Приложения > TypeGod > меню ⋮ > «Разрешить ограниченные настройки».\n\n"
+            + "SHIZUKU (Android 15, без компьютера)\n"
+            + "1. Включите режим разработчика: 7 раз нажмите «Номер сборки».\n"
+            + "2. Подключитесь к Wi-Fi, включите «Беспроводную отладку».\n"
+            + "3. В Shizuku выберите сопряжение, введите код и нажмите «Запустить».\n"
+            + "4. После перезагрузки телефона Shizuku нужно запустить снова.\n\n"
+            + "КАЖДЫЙ ЗАПУСК\n"
+            + "1. Подключите клавиатуру и мышь через OTG (для двух устройств нужен хаб).\n"
+            + "2. Нажмите «Включить панель». Shizuku спросит разрешение, выберите «Разрешать всегда».\n"
+            + "3. Откройте игру и нажмите «▶ Старт» в плавающем меню (или клавишу L).\n\n"
+            + "ПЛАВАЮЩЕЕ МЕНЮ\n"
+            + "▶ Старт / ■ Стоп включают и выключают маппер. ✎ редактор раскладки, ⓘ журнал, "
+            + "— в полоску. Ставьте меню подальше от кнопок игры: оно само принимает касания.\n\n"
+            + "НАСТРОЙКА В ИГРЕ (✎)\n"
+            + "1. Нажмите +Кнопка, +Стик, +Ходьба, +Обзор или +Макрос.\n"
+            + "2. Коснитесь экрана в нужном месте.\n"
+            + "3. Выберите клавишу. Кружки и панель можно перетаскивать.\n"
+            + "Ходьба: пока клавиши зажаты, палец плавно ведёт в их сторону и держится там "
+            + "(W+D: вверх-вправо). Ставится вместо стика.\n"
+            + "Тихий шаг: пока зажат Shift, палец тянет короче; клавиша и длина настраиваются.\n"
+            + "Кнопка: режим задаёт, держать палец, тапнуть или тянуть его мышью.\n"
+            + "Макрос: несколько шагов. В каждом выберите нажатие, зажатие или свайп из А в Б и время.\n\n"
+            + "МЕНЮ\n"
+            + "Кнопка «—» убирает меню в полоску у края. Потяните её внутрь экрана (или коснитесь), "
+            + "чтобы открыть; ведите вверх-вниз, чтобы переставить. В редакторе «—» так же убирает "
+            + "панель, чтобы не мешала.\n\n"
+            + "ПОЛИГОН\n"
+            + "Кнопка «Тестовый полигон»: проверка раскладки и сохранённых пресетов вертикально и "
+            + "горизонтально. Включите панель, нажмите ▶ Старт и пройдите пункты списка.\n\n"
+            + "КОНФИГИ\n"
+            + "Вкладка «Конфиги»: сохранить раскладку под именем, применить, перезаписать, "
+            + "переименовать, удалить. Без подписки 2 конфига и 8 макросов в раскладке.\n\n"
+            + "КУРСОР\n"
+            + "Старт или L захватывают мышь и клавиатуру (мелькнёт зелёная точка), "
+            + "Стоп или L отпускают. Пока маппер остановлен, мышь двигает свой курсор: "
+            + "левая кнопка касается экрана, правая «назад» (выключается в меню под ⓘ).\n\n"
+            + "Внимание: правила игры запрещают сторонний софт, дающий преимущество. "
+            + "Аккаунт могут забанить.";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView status, headline;
+    private ScrollView scroll;
+    private View backdrop;              // фон, который преломляют стеклянные элементы
+    private LinearLayout home, configs;
+    private Button homeTab, configsTab;
+    private Dialog dialog;
+    private FrameLayout root;
+    private View note;                  // всплывающее сообщение
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            int missing = report(false).split("\n", -1).length - 1;
+            headline.setText(missing == 0 ? "Всё готово" : "Осталось пунктов: " + missing);
+            headline.setTextColor(missing == 0 ? 0xFF6EF3A5 : 0xFFFFD23F);
+            status.setText(report(true));
+            handler.postDelayed(this, 1500);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        CrashLog.install(this);
+        Shizuku.addRequestPermissionResultListener(granted);
+        getExternalFilesDir(null);          // папка нужна серверу
+        backdrop = new View(this);
+        backdrop.setBackground(new Glass.Wallpaper());
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        FrameLayout pages = new FrameLayout(this);
+        home = page();
+        configs = page();
+        pages.addView(home);
+        pages.addView(configs);
+        scroll.addView(pages);
+        buildHome();
+
+        LinearLayout tabs = new LinearLayout(this);     // сверху, подальше от баннера
+        int gap = Glass.dp(this, 8);
+        tabs.setPadding(gap, gap, gap, gap);
+        homeTab = button(tabs, "Главная", "ic_home", () -> openTab(false));
+        configsTab = button(tabs, "Конфиги", "ic_folder", () -> openTab(true));
+
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setFitsSystemWindows(true);
+        screen.addView(tabs);
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!Subscription.active(this)) screen.addView(new AdBanner(this, backdrop));
+        root = new FrameLayout(this);
+        root.addView(backdrop);
+        root.addView(screen);
+        setContentView(root);
+        openTab(state != null && state.getBoolean("configs"));
+
+        // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
+        String missing = report(false);
+        if (!missing.isEmpty()) show("Не всё готово", missing + "\n" + GUIDE);
+    }
+
+    /** Ответ на окно разрешения Shizuku. */
+    private final Shizuku.OnRequestPermissionResultListener granted = (request, result) -> {
+        if (result == PackageManager.PERMISSION_GRANTED) startPanel();
+    };
+
+    private void startPanel() {
+        startForegroundService(new Intent(this, OverlayService.class));
+        ServerRunner.start(getApplicationContext());    // если панель уже была включена
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("configs", configs.getVisibility() == View.VISIBLE);
+    }
+
+    private LinearLayout page() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Glass.dp(this, 16);
+        box.setPadding(pad, pad, pad, pad);
+        return box;
+    }
+
+    private void openTab(boolean showConfigs) {
+        if (showConfigs) buildConfigs();
+        View page = showConfigs ? configs : home;
+        home.setVisibility(showConfigs ? View.GONE : View.VISIBLE);
+        configs.setVisibility(showConfigs ? View.VISIBLE : View.GONE);
+        homeTab.setAlpha(showConfigs ? 0.5f : 1);
+        configsTab.setAlpha(showConfigs ? 1 : 0.5f);
+        scroll.scrollTo(0, 0);
+        page.setAlpha(0);
+        page.animate().alpha(1).setDuration(180);
+    }
+
+    private void buildHome() {
+        // шапка: значок и имя; в One UI она высокая, чтобы кнопки были ближе к пальцу
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.setPadding(Glass.dp(this, 4), Glass.dp(this, Glass.theme == Glass.ONEUI ? 56 : 4),
+                0, Glass.dp(this, 2));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(getResources().getIdentifier("ic_launcher", "mipmap", getPackageName()));
+        header.addView(icon, new LinearLayout.LayoutParams(Glass.dp(this, 56), Glass.dp(this, 56)));
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(Glass.dp(this, 14), 0, 0, 0);
+        TextView title = text("TypeGod", Glass.flat() ? 36 : 32);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        if (Glass.theme == Glass.MATERIAL) title.setTextColor(Glass.accent());
+        names.addView(title);
+        TextView sub = text("Клавиатура и мышь в играх", 13);
+        sub.setAlpha(0.7f);
+        names.addView(sub);
+        header.addView(names);
+        home.addView(header);
+
+        LinearLayout card = card(home);
+        headline = text("", 20);
+        headline.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        card.addView(headline);
+        status = text("", 14);
+        status.setLineSpacing(0, 1.25f);
+        status.setPadding(0, Glass.dp(this, 6), 0, 0);
+        card.addView(status);
+
+        card = card(home);
+        Glass.primary(button(card, "Включить панель", "ic_play", () -> {
+            if (!Settings.canDrawOverlays(this)) askOverlay();
+            else if (!ServerRunner.shizukuRunning())
+                toast("Сначала запустите Shizuku");
+            else if (!ServerRunner.permitted()) Shizuku.requestPermission(1);
+            else startPanel();
+        }));
+        button(card, "Тестовый полигон", "ic_target",
+                () -> startActivity(new Intent(this, RangeActivity.class)));
+        button(card, "Выключить панель", "ic_stop",
+                () -> stopService(new Intent(this, OverlayService.class)));
+
+        card = card(home);
+        card.addView(text("Настройка", 20));
+        button(card, "Разрешить поверх окон", "ic_layers", this::askOverlay);
+        button(card, "Разрешить уведомления", "ic_bell", () ->
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1));
+        button(card, "Открыть Shizuku", "ic_open", () -> open(SHIZUKU));
+        button(card, "Полная инструкция", "ic_help", () -> show("Инструкция", GUIDE));
+        button(card, "Скопировать лог краша", "ic_log", () -> {
+            String log = CrashLog.report(this);
+            if (log.isEmpty()) toast("Крашей не записано");
+            else copy(log);
+        });
+    
+        card = card(home);
+        card.addView(text("Дизайн", 20));
+        for (int t = 0; t < Glass.THEMES.length; t++) {
+            final int theme = t;
+            Button choice = button(card, (Glass.theme == t ? "● " : "") + Glass.THEMES[t],
+                    "ic_layers", () -> {
+                        if (Glass.theme == theme) return;
+                        Glass.choose(this, theme);
+                        OverlayService.restyle();
+                        recreate();
+                    });
+            if (Glass.theme == t) Glass.primary(choice);
+        }
+    }
+
+    // ---------- вкладка конфигов ----------
+
+    private File layoutFile() {
+        return new File(getExternalFilesDir(null), "config.txt");
+    }
+
+    private Profiles profiles() {
+        return new Profiles(new File(getExternalFilesDir(null), "profiles"));
+    }
+
+    private void buildConfigs() {
+        configs.removeAllViews();
+        Profiles store = profiles();
+        List<Profiles.Profile> saved = store.list();
+        boolean paid = Subscription.active(this);
+
+        LinearLayout card = card(configs);
+        card.addView(text(paid ? "Сохранено: " + saved.size()
+                : "Сохранено " + saved.size() + " из " + Subscription.FREE_PROFILES, 20));
+        card.addView(text("Раскладка настраивается в игре через кружок ⌨, а здесь "
+                + "сохраняется под своим именем.", 14));
+        button(card, "Сохранить текущую раскладку", "ic_save", () -> {
+            if (!paid && saved.size() >= Subscription.FREE_PROFILES) {
+                askKey();
+                return;
+            }
+            Config now = currentLayout();
+            if (now != null) askName("Новый конфиг", "", name -> {
+                store.create(name, now);
+                toast("Сохранено");
+            });
+        });
+
+        for (Profiles.Profile p : saved) {
+            Config c = Config.load(p.file);
+            card = card(configs);
+            card.addView(text(p.name, 20));
+            card.addView(text(c == null ? "Файл повреждён"
+                    : "Элементов: " + c.items.size() + ", макросов: " + c.macros(), 14));
+            LinearLayout row = new LinearLayout(this);
+            card.addView(row);
+            button(row, "Применить", "ic_check", () -> apply(p));
+            button(row, "Перезаписать", "ic_overwrite", () -> {
+                Config now = currentLayout();
+                if (now != null) confirm("Перезаписать «" + p.name + "» текущей раскладкой?",
+                        "Перезаписать", () -> {
+                            now.save(p.file);
+                            toast("Перезаписано");
+                        });
+            });
+            row = new LinearLayout(this);
+            card.addView(row);
+            button(row, "Имя", "ic_edit",
+                    () -> askName("Переименовать", p.name, name -> store.rename(p.file, name)));
+            button(row, "Удалить", "ic_delete", () -> confirm(
+                    "Удалить «" + p.name + "»? Вернуть его будет нельзя.", "Удалить",
+                    () -> store.delete(p.file)));
+        }
+
+        card = card(configs);
+        card.addView(text("Подписка", 20));
+        card.addView(text("Больше " + Subscription.FREE_PROFILES + " конфигов и "
+                + Subscription.FREE_MACROS + " макросов, без рекламы.", 14));
+        button(card, "Ввести ключ подписки", "ic_key", this::askKey);
+    }
+
+    private Config currentLayout() {
+        Config c = Config.load(layoutFile());
+        if (c == null || c.items.isEmpty()) {
+            toast("Раскладка пустая: сначала настройте её в игре");
+            return null;
+        }
+        return c;
+    }
+
+    private void apply(Profiles.Profile p) {
+        Config next = Config.load(p.file);
+        if (next == null) {
+            toast("Файл конфига повреждён");
+            return;
+        }
+        if (!Subscription.active(this) && next.macros() > Subscription.FREE_MACROS) {
+            askKey();
+            return;
+        }
+        Config now = Config.load(layoutFile());
+        next.paused = now != null && now.paused;    // состояние панели не меняется
+        next.pointer = now == null || now.pointer;
+        try {
+            next.save(layoutFile());
+            OverlayService.reload();
+            toast("Применён «" + p.name + "»");
+        } catch (IOException e) {
+            toast("Не получилось: " + e);
+        }
+    }
+
+    // ---------- окна ----------
+
+    private interface FileAction { void run() throws IOException; }
+    private interface NameAction { void run(String name) throws IOException; }
+
+    private void attempt(FileAction action) {
+        try {
+            action.run();
+        } catch (IOException e) {
+            toast("Не получилось: " + e);
+        }
+        buildConfigs();
+    }
+
+    private void confirm(String question, String yes, FileAction action) {
+        present(null, body(question), yes, () -> attempt(action), "Отмена");
+    }
+
+    private void askName(String title, String old, NameAction action) {
+        EditText field = field("Название конфига", old, 30);
+        present(title, field, "Сохранить", () -> {
+            String name = field.getText().toString().trim();
+            if (name.isEmpty()) toast("Введите название");
+            else attempt(() -> action.run(name));
+        }, "Отмена");
+    }
+
+    private void askKey() {
+        EditText field = field("Ключ подписки", "", 64);
+        present("Нужна подписка", field, "Активировать",
+                () -> toast("Проверка ключей пока не подключена"), "Закрыть");
+    }
+
+    private EditText field(String hint, String value, int max) {
+        EditText f = new EditText(this);
+        f.setHint(hint);
+        f.setText(value);
+        f.setSingleLine(true);
+        f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        f.setSelectAllOnFocus(true);
+        f.setTextColor(android.graphics.Color.WHITE);
+        f.setHintTextColor(0x99FFFFFF);
+        f.setBackground(Glass.drawable(this, 14, 0x55000000));
+        int pad = Glass.dp(this, 12);
+        f.setPadding(pad, pad, pad, pad);
+        return f;
+    }
+
+    private TextView body(String value) {
+        TextView t = text(value, 15);
+        t.setLineSpacing(0, 1.2f);
+        return t;
+    }
+
+    private void present(String title, View body, String yes, Runnable onYes, String no) {
+        if (dialog != null) dialog.dismiss();
+        dialog = Glass.dialog(this, title, body, yes, onYes, no);
+        dialog.show();
+    }
+
+    private void toast(String message) {
+        if (note != null) root.removeView(note);
+        TextView t = Glass.message(this, message);
+        Glass.lens(t, backdrop, 24, 3, 0x88101430, 12, 24);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2,
+                android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        p.bottomMargin = Glass.dp(this, 90);
+        root.addView(t, p);
+        note = t;
+        t.setAlpha(0);
+        t.animate().alpha(1).setDuration(160);
+        handler.postDelayed(() -> {
+            if (note == t) {
+                root.removeView(t);
+                note = null;
+            }
+        }, 2500);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        RangeActivity.restore(this);        // пробный пресет полигона не должен остаться
+        handler.post(tick);
+    }
+
+    @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
+
+    @Override
+    protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(granted);
+        if (dialog != null) dialog.dismiss();
+        super.onDestroy();
+    }
+
+    /** all=true — все пункты со значками, иначе только то, чего не хватает. */
+    private String report(boolean all) {
+        StringBuilder s = new StringBuilder();
+        line(s, all, Settings.canDrawOverlays(this), "Показ поверх окон");
+        line(s, all, checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                == PackageManager.PERMISSION_GRANTED, "Уведомления");
+        line(s, all, installed(SHIZUKU), "Shizuku установлен");
+        line(s, all, ServerRunner.shizukuRunning(), "Shizuku запущен");
+        line(s, all, ServerRunner.permitted(), "Разрешение Shizuku");
+        boolean keyboard = false, mouse = false;
+        java.util.Set<String> mice = new java.util.HashSet<>();
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && !d.isVirtual() && d.supportsSource(InputDevice.SOURCE_MOUSE)) {
+                mouse = true;
+                mice.add(d.getVendorId() + ":" + d.getProductId());
+            }
+        }
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && !d.isVirtual()
+                    && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                    && !mice.contains(d.getVendorId() + ":" + d.getProductId())) keyboard = true;
+        }
+        line(s, all, keyboard, "Клавиатура подключена");
+        line(s, all, mouse, "Мышь подключена");
+        line(s, all, ServerRunner.state() != null, "Сервер запущен");
+        if (all && !ServerRunner.log().isEmpty())
+            s.append("\n").append(ServerRunner.log()).append('\n');
+        return s.toString();
+    }
+
+    private void line(StringBuilder s, boolean all, boolean ok, String name) {
+        if (all || !ok) s.append(ok ? "✅ " : "❌ ").append(name).append('\n');
+    }
+
+    private boolean installed(String pkg) {
+        return getPackageManager().getLaunchIntentForPackage(pkg) != null;
+    }
+
+    private void open(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i != null) startActivity(i);
+        else toast("Не установлено");
+    }
+
+    private void askOverlay() {
+        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getPackageName())));
+    }
+
+    private void copy(String text) {
+        getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("km", text));
+        toast("Скопировано");
+    }
+
+    private void show(String title, String text) {
+        present(title, body(text), "Понятно", null, null);
+    }
+
+    private TextView text(String value, int size) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(android.graphics.Color.WHITE);
+        return t;
+    }
+
+    private LinearLayout card(LinearLayout box) {
+        Glass.Card c = new Glass.Card(this, backdrop);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = Glass.dp(this, 14);
+        box.addView(c, p);
+        return c;
+    }
+
+    /** Кнопка со значком; в горизонтальном ряду кнопки делят ширину поровну. */
+    private Button button(LinearLayout box, String text, String icon, Runnable action) {
+        Button b = new Button(this);
+        b.setText(text);
+        Glass.style(b, 0x22FFFFFF);
+        Glass.lens(b, backdrop, 24, 0, 0x14FFFFFF, 12, 24);
+        Drawable image = getDrawable(getResources().getIdentifier(icon, "drawable", getPackageName()));
+        int size = Glass.dp(this, 20);
+        image.setBounds(0, 0, size, size);
+        b.setCompoundDrawablesRelative(image, null, null, null);
+        b.setCompoundDrawablePadding(Glass.dp(this, 8));
+        b.setOnClickListener(v -> action.run());
+        boolean row = box.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                row ? 0 : -1, Glass.dp(this, 48), row ? 1 : 0);
+        p.topMargin = Glass.dp(this, 8);
+        if (row) p.setMarginEnd(Glass.dp(this, 6));
+        box.addView(b, p);
+        return b;
+    }
+}
