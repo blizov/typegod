@@ -27,6 +27,7 @@ final class ServerRunner {
     }
 
     static synchronized void start(Context c) {
+        if (Updater.blocked(c)) { add("Нужно критическое обновление"); return; }
         if (process != null || !permitted()) return;
         ApplicationInfo app = c.getApplicationInfo();
         // cp: помощник ввода должен лежать там, откуда shell может его запускать

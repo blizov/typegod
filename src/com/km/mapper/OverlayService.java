@@ -42,7 +42,7 @@ public class OverlayService extends Service {
     private boolean menuOpen = true, menuRight;
     private int menuY = -1;
     private Boolean startShown;
-    private Button startButton, diagButton, pointerButton;
+    private Button startButton, diagButton, pointerButton, lookButton;
     private View pointer;                   // свой курсор, пока маппер остановлен
     private WindowManager.LayoutParams pointerParams;
     private View note;                      // всплывающее сообщение
@@ -197,6 +197,7 @@ public class OverlayService extends Service {
         } else text += diagNote;
         setText(statusLine, text);
         setText(pointerButton, "🖱 Курсор на паузе: " + (cfg.pointer ? "вкл" : "выкл"));
+        setText(lookButton, "🎯 Отдельный палец обзора: " + (cfg.fixedLook ? "вкл" : "выкл"));
         if (logView.getVisibility() == View.VISIBLE) {
             String log = ServerRunner.log();
             // новые строки сверху: иначе они не помещаются в окошко
@@ -405,6 +406,7 @@ public class OverlayService extends Service {
             logView.setVisibility(show ? View.VISIBLE : View.GONE);
             diagButton.setVisibility(logView.getVisibility());
             pointerButton.setVisibility(logView.getVisibility());
+            lookButton.setVisibility(logView.getVisibility());
             updateMenu();
         });
         bar.addView(tools);
@@ -424,6 +426,15 @@ public class OverlayService extends Service {
         });
         pointerButton.setVisibility(View.GONE);
         bar.addView(pointerRow);
+        LinearLayout lookRow = new LinearLayout(this);
+        lookRow.setPadding(0, dp(4), 0, 0);
+        lookButton = menuButton(lookRow, "", 250, () -> {
+            cfg.fixedLook = !cfg.fixedLook;
+            save();
+            updateMenu();
+        });
+        lookButton.setVisibility(View.GONE);
+        bar.addView(lookRow);
         logView = menuText(10);
         // на лежачем экране длинный журнал не помещается
         logView.setMaxLines(getResources().getDisplayMetrics().heightPixels < dp(500) ? 5 : 14);

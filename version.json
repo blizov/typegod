@@ -1,5 +1,7 @@
 {
-  "versionCode": 10001,
-  "versionName": "1.0.1",
+  "versionCode": 10100,
+  "versionName": "1.1.0",
+  "minCode": 0,
+  "notes": "Самообновление приложения, выбор между патчем и обновлением, отдельный палец обзора, кнопки поддержки и канала.",
   "apk": "https://github.com/blizov/typegod/releases"
 }

@@ -339,7 +339,7 @@ public class Server {
         } else if (!pressed) {
             up(id);
         } else {
-            if (i.mode == Config.Item.DRAG) {
+            if (i.mode == Config.Item.DRAG && !cfg.fixedLook) {
                 if (isDown[lookId]) up(lookId);     // камерой теперь управляет эта кнопка
                 lookReady = SystemClock.uptimeMillis() + FRAME_MS;
                 drag[id] = true;
@@ -583,12 +583,16 @@ public class Server {
      * Отпускаем после долгой паузы или если он подошёл близко к краю.
      */
     static void rest(long time) {
-        if (!isDown[lookId] || anyHolding()) return;
+        if (!isDown[lookId]) {
+            if (cfg.fixedLook && time >= lookReady) lookFirst();   // палец обзора всегда на экране
+            return;
+        }
+        if (anyHolding()) return;
         float x = fx[lookId], y = fy[lookId], hx = homeX[lookId], hy = homeY[lookId];
         boolean nearEdge = Math.abs(x - hx) > 0.7f * (x > hx ? width - hx : hx)
                 || Math.abs(y - hy) > 0.7f * (y > hy ? height - hy : hy);
         long idle = time - lastMouse;
-        if (idle > LOOK_IDLE_MS || idle > LOOK_REST_MS && nearEdge && !buttonDown())
+        if (idle > LOOK_IDLE_MS && !cfg.fixedLook || idle > LOOK_REST_MS && nearEdge && !buttonDown())
             liftLook(time);
     }
 

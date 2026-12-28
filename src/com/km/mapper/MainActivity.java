@@ -124,12 +124,16 @@ public class MainActivity extends Activity {
         setContentView(root);
         openTab(state != null ? state.getInt("tab") : 0);
         Updater.progress = this::installing;
-        if (state == null) receive(getIntent());
-        Updater.check(this, result -> { });
+        Updater.check(this, result -> {
+            if (!"com.km.mapper.IMPORT".equals(getIntent().getAction())) offer();
+            refresh();
+            gate();
+        });
 
         // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
         String missing = report(false);
-        if (!missing.isEmpty()) show("Не всё готово", missing + "\n" + GUIDE);
+        if (state == null && "com.km.mapper.IMPORT".equals(getIntent().getAction())) receive(getIntent());
+        else if (!missing.isEmpty()) show("Не всё готово", missing + "\n" + GUIDE);
     }
 
     /** Ответ на окно разрешения Shizuku. */
@@ -235,18 +239,55 @@ public class MainActivity extends Activity {
         settings.removeAllViews();
         LinearLayout card = card(settings);
         card.addView(text("Версия", 20));
-        card.addView(text(Updater.describe(this), 15));
+        card.addView(text(Updater.describe(this) + "\nЧто нового: " + Updater.notes(this), 15));
         TextView result = text(Updater.status, 15);
         card.addView(result);
         button(card, "Проверить обновления", "ic_check", () -> {
             result.setText("Проверяю…");
-            Updater.check(this, value -> {
-                if (tab == 2) buildSettings();
-            });
+            Updater.check(this, value -> { refresh(); gate(); });
         });
-        if (Updater.newApk != null) button(card, "Скачать новую версию", "ic_save",
-                () -> browse(Updater.newApk));
+        if (Updater.apkOffer != null) button(card, "Обновить приложение", "ic_save", this::update);
+        if (Updater.patchOffer != null) button(card, "Скачать патч", "ic_save",
+                () -> Updater.downloadPatch(this, value -> refresh()));
         button(card, "Репозиторий на GitHub", "ic_open", () -> browse(Updater.REPO));
+        button(card, "Поддержка", "ic_open", () -> browse("https://t.me/blizov"));
+        button(card, "Канал TypeGod", "ic_open", () -> browse("https://t.me/typegod_app"));
+    }
+
+    private void refresh() {
+        if (!isDestroyed() && tab == 2) buildSettings();
+    }
+
+    private void offer() {
+        if (isFinishing() || isDestroyed()) return;
+        if (Updater.apkOffer != null)
+            present("Обновление приложения", body(Updater.status), "Обновить", this::update, "Позже");
+        else if (Updater.patchOffer != null)
+            present("Патч", body(Updater.status), "Скачать патч",
+                    () -> Updater.downloadPatch(this, value -> refresh()), "Позже");
+    }
+
+    private void update() {
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            toast("Разрешите установку и нажмите «Обновить» ещё раз");
+            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        Updater.installApk(this, value -> { toast(value); refresh(); });
+    }
+
+    /** Критическое обновление: окно нельзя закрыть, сервер не запускается. */
+    private void gate() {
+        if (isFinishing() || isDestroyed() || !Updater.blocked(this)) return;
+        ServerRunner.stop();
+        present("Критическое обновление", body("Эта версия больше не работает. Обновите приложение."),
+                "Обновить", () -> {
+                    if (Updater.apkOffer != null) update();
+                    else Updater.check(this, value -> update());
+                    new android.os.Handler(getMainLooper()).post(this::gate);
+                }, null);
+        dialog.setCancelable(false);
     }
 
     private android.app.Dialog installDialog;
@@ -269,7 +310,8 @@ public class MainActivity extends Activity {
             installDialog.show();
         }
         // файлы лежат в одном пакете и устанавливаются разом
-        installCount.setText((percent == 100 ? files : 0) + "/" + files + " файлов");
+        installCount.setText(files == 0 ? "Загрузка " + percent + "%"
+                : (percent == 100 ? files : 0) + "/" + files + " файлов");
         installBar.setProgress(percent);
     }
 
@@ -387,6 +429,7 @@ public class MainActivity extends Activity {
         Config now = Config.load(layoutFile());
         next.paused = now != null && now.paused;    // состояние панели не меняется
         next.pointer = now == null || now.pointer;
+        next.fixedLook = now == null || now.fixedLook;
         try {
             next.save(layoutFile());
             OverlayService.reload();
@@ -471,6 +514,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        gate();
         RangeActivity.restore(this);        // пробный пресет полигона не должен остаться
         handler.post(tick);
     }
