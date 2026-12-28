@@ -7,4 +7,4 @@ d8 --min-api 30 --lib "$SDK/android.jar" --classpath build/classes --output patc
   build/classes/com/km/mapper/Server*.class
 SIG=$( (printf '%s:%s:%s\n' $CH $BASE $N; cat patches/$CH-$N.jar) | openssl dgst -sha256 -sign "$SDK/patch.pem" | base64 | tr -d '\n')
 echo "Добавьте в version.json ветки $BR:"
-echo "\"patch\": {\"baseCode\": $BASE, \"number\": $N, \"files\": $(git diff --name-only -- src | wc -l), \"url\": \"https://raw.githubusercontent.com/blizov/typegod/$BR/patches/$CH-$N.jar\", \"signature\": \"$SIG\"}"
+echo "\"patch\": {\"baseCode\": $BASE, \"number\": $N, \"notes\": \"$3\", \"files\": $(git diff --name-only -- src | wc -l), \"url\": \"https://raw.githubusercontent.com/blizov/typegod/$BR/patches/$CH-$N.jar\", \"signature\": \"$SIG\"}"

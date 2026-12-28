@@ -1,6 +1,8 @@
 package com.km.mapper;
 
-import android.content.Context;
+import android.app.PendingIntent;
+import android.content.*;
+import android.content.pm.PackageInstaller;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
@@ -16,7 +18,6 @@ import java.util.function.Consumer;
 final class Updater {
     static final String REPO = "https://github.com/blizov/typegod";
     static volatile String status = "Обновления ещё не проверялись";
-    static volatile String newApk;
     static volatile java.util.function.BiConsumer<Integer, Integer> progress;
 
     private static String channel(Context c) {
@@ -31,6 +32,15 @@ final class Updater {
 
     private static File file(Context c, String name) { return new File(c.getFilesDir(), name); }
 
+    static String notes(Context c) {
+        try {
+            int id = c.getResources().getIdentifier("notes", "raw", c.getPackageName());
+            String text = new String(read(c.getResources().openRawResource(id)), "UTF-8").trim();
+            if (verifiedPatch(c) != null) text += "\nПатч: " + meta(c).optString("notes", "не указано");
+            return text;
+        } catch (Exception e) { return "не указано"; }
+    }
+
     static String describe(Context c) {
         String name = "?";
         try {
@@ -43,37 +53,124 @@ final class Updater {
         return "TypeGod " + name + " (" + channel(c) + "), патч: " + (patch == 0 ? "нет" : patch);
     }
 
+    static volatile JSONObject patchOffer;
+    static volatile String apkOffer;      // имя новой версии
+    private static int seen;              // самая новая версия, которую уже показал сервер
+
+    static boolean blocked(Context c) {
+        return c.getSharedPreferences("upd", 0).getInt("min", 0) > code(c);
+    }
+
     static void check(Context context, Consumer<String> done) {
         Context c = context.getApplicationContext();
-        new Thread(() -> {
-            try {
+        run(done, () -> {
+            synchronized (Updater.class) {
                 String branch = channel(c).equals("beta") ? "beta" : "main";
+                // ?t= обходит кэш GitHub, из-за которого приходил старый файл
                 JSONObject v = new JSONObject(new String(download(
                         "https://raw.githubusercontent.com/blizov/typegod/" + branch
-                        + "/version.json"), "UTF-8"));
-                boolean newer = v.getInt("versionCode") > code(c);
-                newApk = newer ? v.getString("apk") : null;
-                String text = newer ? "Доступна версия " + v.getString("versionName")
-                        : "Установлена актуальная версия";
+                        + "/version.json?t=" + System.currentTimeMillis()), "UTF-8"));
+                int latest = v.getInt("versionCode");
+                if (latest < seen) return status;      // устаревший ответ не затирает новый
+                seen = latest;
+                int min = v.optInt("minCode", 0);
+                c.getSharedPreferences("upd", 0).edit().putInt("min", min <= latest ? min : 0).apply();
+                apkOffer = latest > code(c) ? v.getString("versionName") : null;
+                patchOffer = null;
+                if (apkOffer != null) return "Доступно обновление " + apkOffer
+                        + "\nЧто нового: " + v.optString("notes", "не указано");
                 JSONObject p = v.optJSONObject("patch");
-                if (!newer && p != null && p.getInt("baseCode") == code(c)
-                        && p.getInt("number") > installed(c)) {
-                    int files = Math.max(1, p.optInt("files", 1));
-                    report(0, files);
-                    byte[] data = download(p.getString("url"));
-                    if (!valid(c, p, data)) throw new SecurityException("неверная подпись патча");
-                    write(file(c, "patch.jar"), data);
-                    write(file(c, "patch.json"), p.toString().getBytes("UTF-8"));
-                    report(100, files);
-                    text = "Патч " + p.getInt("number")
-                            + " скачан. Остановите и снова запустите кеймаппер";
+                if (p != null && p.getInt("baseCode") == code(c) && p.getInt("number") > installed(c)) {
+                    patchOffer = p;
+                    return "Доступен патч " + p.getInt("number")
+                            + "\nЧто нового: " + p.optString("notes", "не указано");
                 }
-                if (p == null && v.getInt("versionCode") == code(c) && file(c, "patch.jar").delete()) {
-                    text = "Патч откатан. Перезапустите кеймаппер";
+                if (p == null && latest == code(c) && file(c, "patch.jar").delete())
+                    return "Патч откатан. Перезапустите кеймаппер";
+                return "Установлена актуальная версия";
+            }
+        });
+    }
+
+    static void downloadPatch(Context context, Consumer<String> done) {
+        Context c = context.getApplicationContext();
+        JSONObject p = patchOffer;
+        if (p == null) return;
+        run(done, () -> {
+            int files = Math.max(1, p.optInt("files", 1));
+            report(0, files);
+            byte[] data = download(p.getString("url"));
+            if (!valid(c, p, data)) throw new SecurityException("неверная подпись патча");
+            write(file(c, "patch.jar"), data);
+            write(file(c, "patch.json"), p.toString().getBytes("UTF-8"));
+            patchOffer = null;
+            report(100, files);
+            return "Патч " + p.getInt("number") + " установлен. Перезапустите кеймаппер";
+        });
+    }
+
+    /** Скачивает APK из релиза и отдаёт системному установщику. Подпись проверяет Android. */
+    static void installApk(Context context, Consumer<String> done) {
+        Context c = context.getApplicationContext();
+        String version = apkOffer;
+        if (version == null) return;
+        String tag = "v" + version + (channel(c).equals("beta") ? "-beta" : "");
+        run(done, () -> {
+            HttpURLConnection h = (HttpURLConnection) new URL(REPO + "/releases/download/" + tag
+                    + "/TypeGod-" + channel(c) + ".apk").openConnection();
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(30000);
+            if (h.getResponseCode() != 200)
+                throw new IOException("релиз ещё не готов, HTTP " + h.getResponseCode());
+            PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(c.getPackageName());
+            int id = installer.createSession(params);
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                long total = h.getContentLength(), got = 0;
+                try (InputStream in = h.getInputStream();
+                     OutputStream out = session.openWrite("apk", 0, total)) {
+                    byte[] buffer = new byte[65536];
+                    int shown = -1;
+                    for (int n; (n = in.read(buffer)) > 0; ) {
+                        out.write(buffer, 0, n);
+                        got += n;
+                        int percent = total > 0 ? (int) (got * 100 / total) : 0;
+                        if (percent != shown) report(shown = percent, 0);
+                    }
+                    session.fsync(out);
                 }
-                status = text;
+                String action = c.getPackageName() + ".INSTALL";
+                c.registerReceiver(new BroadcastReceiver() {
+                    @Override public void onReceive(Context x, Intent i) {
+                        int result = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+                        if (result == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                            Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                            c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            return;
+                        }
+                        if (result != PackageInstaller.STATUS_SUCCESS) status = "Не установилось: "
+                                + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                        c.unregisterReceiver(this);
+                    }
+                }, new IntentFilter(action), Context.RECEIVER_NOT_EXPORTED);
+                session.commit(PendingIntent.getBroadcast(c, id,
+                        new Intent(action).setPackage(c.getPackageName()),
+                        PendingIntent.FLAG_MUTABLE).getIntentSender());
+            }
+            return "Подтвердите установку " + version;
+        });
+    }
+
+    private interface Job { String run() throws Exception; }
+
+    private static void run(Consumer<String> done, Job job) {
+        new Thread(() -> {
+            try {
+                status = job.run();
             } catch (Exception e) {
-                status = "Не удалось проверить: " + e.getMessage();
+                status = "Не получилось: " + e.getMessage();
             }
             new Handler(Looper.getMainLooper()).post(() -> done.accept(status));
         }).start();
