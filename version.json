@@ -1,5 +1,6 @@
 {
   "versionCode": 10000,
   "versionName": "1.0.0",
-  "apk": "https://github.com/blizov/typegod/releases"
+  "apk": "https://github.com/blizov/typegod/releases",
+  "patch": {"baseCode": 10000, "number": 1, "url": "https://raw.githubusercontent.com/blizov/typegod/beta/patches/beta-1.jar", "signature": "k8IUWsnSAqBVKgx1TfocoHbibqZUYDZDXZUVYC+1FHnrZ94tDk+RKXZWkKhmADQd5tXmFTzj+qVRXAbK3o2BU4qJO1WLSJubVvZI+zX/xvKssmxMWrgH9SShEXRoQJNSRjqjpunhVro3euPZYh0BfAo/nE+a8cRBQ4e+8sOkT3jAc3s2s3RzOsNx0ODuYqwFBAg0ge5TIJ14veaSmaVQEvkp+a3PjVIq1tfaeecRYbkQ75Ost6oOawqB2WeEp3tR8aNPbmgTgzHWtgv6hkz0u+6/NRlnUfil2x83BLOiiTeSqsMEosjsnJ6NN1zYpAY7eLSLBjisnyRDC+gbjmSrJ34HQFnagIocz/60K7iHhb/ySWZn5Wvtdv8iKTO10dC8aOAxWIeCMj75BhFrh0hCNnx4AqXb1+VLVIpWToylo2CVQAWjsl4jc7zDkgRrM+w1kWPdjDKjHPk72Bj7k/hEhaIRNbv4R5meb2fI9V7UN2UksyWOImgJpLwbHvrZ6WSR"}
 }
