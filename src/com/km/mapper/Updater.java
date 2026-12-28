@@ -55,6 +55,7 @@ final class Updater {
 
     static volatile JSONObject patchOffer;
     static volatile String apkOffer;      // имя новой версии
+    static volatile String size = "?", news = "";
     private static int seen;              // самая новая версия, которую уже показал сервер
 
     static boolean blocked(Context c) {
@@ -77,11 +78,18 @@ final class Updater {
                 c.getSharedPreferences("upd", 0).edit().putInt("min", min <= latest ? min : 0).apply();
                 apkOffer = latest > code(c) ? v.getString("versionName") : null;
                 patchOffer = null;
+                if (apkOffer != null) {
+                    news = v.optString("notes", "не указано");
+                    size = weigh(REPO + "/releases/download/v" + apkOffer
+                            + (branch.equals("beta") ? "-beta" : "") + "/TypeGod-" + channel(c) + ".apk");
+                }
                 if (apkOffer != null) return "Доступно обновление " + apkOffer
                         + "\nЧто нового: " + v.optString("notes", "не указано");
                 JSONObject p = v.optJSONObject("patch");
                 if (p != null && p.getInt("baseCode") == code(c) && p.getInt("number") > installed(c)) {
                     patchOffer = p;
+                    news = p.optString("notes", "не указано");
+                    size = weigh(p.getString("url"));
                     return "Доступен патч " + p.getInt("number")
                             + "\nЧто нового: " + p.optString("notes", "не указано");
                 }
@@ -90,6 +98,26 @@ final class Updater {
                 return "Установлена актуальная версия";
             }
         });
+    }
+
+    private static String weigh(String url) {
+        try {
+            HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+            h.setRequestMethod("HEAD");
+            h.setRequestProperty("Accept-Encoding", "identity");
+            h.setConnectTimeout(8000);
+            h.setReadTimeout(8000);
+            long n = h.getResponseCode() == 200 ? h.getContentLengthLong() : -1;
+            if (n < 0) return "неизвестен";
+            return n < 1 << 20 ? String.format("%.1f КБ", n / 1024.0)
+                    : String.format("%.1f МБ", n / 1048576.0);
+        } catch (IOException e) { return "неизвестен"; }
+    }
+
+    static String version(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (Exception e) { return "?"; }
     }
 
     static void downloadPatch(Context context, Consumer<String> done) {
@@ -126,6 +154,8 @@ final class Updater {
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(c.getPackageName());
+            if (android.os.Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(
+                    PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
             int id = installer.createSession(params);
             try (PackageInstaller.Session session = installer.openSession(id)) {
                 long total = h.getContentLength(), got = 0;

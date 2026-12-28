@@ -48,15 +48,6 @@ static void grab(int i) {
     }
 }
 
-/* Игровые мыши объявляют у себя ещё и клавиатуру с тем же USB-номером. */
-static int part_of_mouse(int i) {
-    for (int j = 0; j < MAX; j++)
-        if (fds[j] >= 0 && (kind[j] & 2) && ids[j].vendor == ids[i].vendor
-                && ids[j].product == ids[i].product)
-            return 1;
-    return 0;
-}
-
 /* Сообщает серверу, что найдено, только когда что-то изменилось. */
 static int report(void) {
     static int last_keyboards = -1, last_mice = -1, last_failed = -1;
@@ -64,7 +55,7 @@ static int report(void) {
     for (int i = 0; i < MAX; i++) {
         if (fds[i] < 0) continue;
         /* у комбо-приёмника USB-номер общий: засчитываем после первого нажатия */
-        keyboards += typed[i] || ((kind[i] & 1) && !part_of_mouse(i));
+        keyboards += typed[i] || (kind[i] & 1);
         mice += (kind[i] >> 1) & 1;
         failed += refused[i];
     }

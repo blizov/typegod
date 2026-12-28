@@ -124,11 +124,6 @@ public class MainActivity extends Activity {
         setContentView(root);
         openTab(state != null ? state.getInt("tab") : 0);
         Updater.progress = this::installing;
-        Updater.check(this, result -> {
-            if (!"com.km.mapper.IMPORT".equals(getIntent().getAction())) offer();
-            refresh();
-            gate();
-        });
 
         // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
         String missing = report(false);
@@ -249,6 +244,18 @@ public class MainActivity extends Activity {
         if (Updater.apkOffer != null) button(card, "Обновить приложение", "ic_save", this::update);
         if (Updater.patchOffer != null) button(card, "Скачать патч", "ic_save",
                 () -> Updater.downloadPatch(this, value -> refresh()));
+        boolean auto = getSharedPreferences("upd", 0).getBoolean("auto", true);
+        button(card, "Окно об обновлении: " + (auto ? "вкл" : "выкл"), "ic_check", () -> {
+            getSharedPreferences("upd", 0).edit().putBoolean("auto", !auto).apply();
+            buildSettings();
+        });
+        card = card(settings);
+        card.addView(text("Приложение", 20));
+        button(card, "Разрешения", "ic_open", () -> startActivity(new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        button(card, "Скопировать диагностику", "ic_save", () -> copy(report(true)));
+        card = card(settings);
+        card.addView(text("Связь", 20));
         button(card, "Репозиторий на GitHub", "ic_open", () -> browse(Updater.REPO));
         button(card, "Поддержка", "ic_open", () -> browse("https://t.me/blizov"));
         button(card, "Канал TypeGod", "ic_open", () -> browse("https://t.me/typegod_app"));
@@ -258,18 +265,64 @@ public class MainActivity extends Activity {
         if (!isDestroyed() && tab == 2) buildSettings();
     }
 
+    private boolean waitingPermission;
+
     private void offer() {
         if (isFinishing() || isDestroyed()) return;
-        if (Updater.apkOffer != null)
-            present("Обновление приложения", body(Updater.status), "Обновить", this::update, "Позже");
-        else if (Updater.patchOffer != null)
-            present("Патч", body(Updater.status), "Скачать патч",
-                    () -> Updater.downloadPatch(this, value -> refresh()), "Позже");
+        boolean apk = Updater.apkOffer != null;
+        if (!apk && Updater.patchOffer == null) return;
+        String suffix = getPackageName().endsWith(".beta") ? "-Beta" : "";
+        String old = Updater.version(this) + suffix;
+        String next = apk ? Updater.apkOffer + suffix
+                : old + " патч " + Updater.patchOffer.optInt("number");
+        android.text.SpannableString head = new android.text.SpannableString("Версия " + old
+                + " → " + next + "\nВес: " + Updater.size + "\n\nЧто нового:");
+        int at = head.toString().indexOf("→ ") + 2;
+        head.setSpan(new android.text.style.ForegroundColorSpan(0xFF6DD58C), at, at + next.length(), 0);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView top = text("", 16);
+        top.setText(head);
+        box.addView(top);
+        TextView notes = text(Updater.news, 15);
+        android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+        scroller.addView(notes);
+        scroller.setVerticalFadingEdgeEnabled(true);
+        scroller.setFadingEdgeLength(Glass.dp(this, 48));
+        // затемнение только пока не начали листать
+        scroller.setOnScrollChangeListener((v, x, y, ox, oy) -> v.setVerticalFadingEdgeEnabled(y == 0));
+        box.addView(scroller);
+        notes.post(() -> {
+            if (notes.getLineCount() > 8) {
+                scroller.getLayoutParams().height = notes.getLineHeight() * 8;
+                scroller.requestLayout();
+            }
+        });
+        present(apk ? "Вышло обновление!" : "Вышел патч!", box, "Установить", () -> {
+            if (apk) update();
+            else Updater.downloadPatch(this, value -> { toast(value); refresh(); });
+        }, "Позже");
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (waitingPermission && getPackageManager().canRequestPackageInstalls()) {
+            waitingPermission = false;
+            update();
+            return;
+        }
+        Updater.check(this, result -> {
+            if (getSharedPreferences("upd", 0).getBoolean("auto", true)
+                    && !"com.km.mapper.IMPORT".equals(getIntent().getAction())) offer();
+            refresh();
+            gate();
+        });
     }
 
     private void update() {
         if (!getPackageManager().canRequestPackageInstalls()) {
-            toast("Разрешите установку и нажмите «Обновить» ещё раз");
+            waitingPermission = true;
+            toast("Разрешите установку, дальше всё пойдёт само");
             startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     android.net.Uri.parse("package:" + getPackageName())));
             return;
@@ -381,6 +434,9 @@ public class MainActivity extends Activity {
             });
         });
 
+        button(card, "Новый пустой конфиг", "ic_folder", () -> askName("Новый конфиг", "",
+                name -> store.create(name, new Config())));
+
         for (Profiles.Profile p : saved) {
             Config c = Config.load(p.file);
             card = card(configs);
@@ -390,25 +446,41 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             card.addView(row);
             button(row, "Применить", "ic_check", () -> apply(p));
-            button(row, "Перезаписать", "ic_overwrite", () -> {
-                Config now = currentLayout();
-                if (now != null) confirm("Перезаписать «" + p.name + "» текущей раскладкой?",
-                        "Перезаписать", () -> {
-                            now.save(p.file);
-                            toast("Перезаписано");
-                        });
-            });
-            row = new LinearLayout(this);
-            card.addView(row);
-            button(row, "Имя", "ic_edit",
-                    () -> askName("Переименовать", p.name, name -> store.rename(p.file, name)));
-            button(row, "Удалить", "ic_delete", () -> confirm(
-                    "Удалить «" + p.name + "»? Вернуть его будет нельзя.", "Удалить",
-                    () -> store.delete(p.file)));
-            button(card, other().endsWith(".beta") ? "Перенести в Beta" : "Перенести в Stable",
-                    "ic_open", () -> send(p));
+            button(row, "Настроить", "ic_edit", () -> tune(p));
         }
+    }
 
+    /** Всё редкое и личные настройки конфига — в отдельном окне. */
+    private void tune(Profiles.Profile p) {
+        Profiles store = profiles();
+        Config c = Config.load(p.file);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (c != null) {
+            button(box, "Курсор на паузе: " + (c.pointer ? "вкл" : "выкл"), "ic_check",
+                    () -> { c.pointer = !c.pointer; store(p, c); });
+            button(box, "Отдельный палец обзора: " + (c.fixedLook ? "вкл" : "выкл"), "ic_check",
+                    () -> { c.fixedLook = !c.fixedLook; store(p, c); });
+        }
+        button(box, "Перезаписать текущей раскладкой", "ic_overwrite", () -> {
+            Config now = currentLayout();
+            if (now != null) confirm("Перезаписать «" + p.name + "»?", "Перезаписать",
+                    () -> now.save(p.file));
+        });
+        button(box, "Переименовать", "ic_edit",
+                () -> askName("Переименовать", p.name, name -> store.rename(p.file, name)));
+        button(box, other().endsWith(".beta") ? "Перенести в Beta" : "Перенести в Stable",
+                "ic_open", () -> send(p));
+        button(box, "Удалить", "ic_delete", () -> confirm("Удалить «" + p.name + "»?",
+                "Удалить", () -> store.delete(p.file)));
+        android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+        scroller.addView(box);
+        present(p.name, scroller, "Закрыть", null, null);
+    }
+
+    private void store(Profiles.Profile p, Config c) {
+        attempt(() -> c.save(p.file));
+        tune(p);
     }
 
     private Config currentLayout() {
@@ -428,8 +500,6 @@ public class MainActivity extends Activity {
         }
         Config now = Config.load(layoutFile());
         next.paused = now != null && now.paused;    // состояние панели не меняется
-        next.pointer = now == null || now.pointer;
-        next.fixedLook = now == null || now.fixedLook;
         try {
             next.save(layoutFile());
             OverlayService.reload();
@@ -549,8 +619,7 @@ public class MainActivity extends Activity {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
             if (d != null && !d.isVirtual()
-                    && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC
-                    && !mice.contains(d.getVendorId() + ":" + d.getProductId())) keyboard = true;
+                    && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) keyboard = true;
         }
         line(s, all, keyboard, "Клавиатура подключена");
         line(s, all, mouse, "Мышь подключена");

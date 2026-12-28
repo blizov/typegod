@@ -426,6 +426,10 @@ public class OverlayService extends Service {
         });
         pointerButton.setVisibility(View.GONE);
         bar.addView(pointerRow);
+        LinearLayout configRow = new LinearLayout(this);
+        configRow.setPadding(0, dp(4), 0, 0);
+        menuButton(configRow, "⇄ Следующий конфиг", 250, this::nextConfig);
+        bar.addView(configRow);
         LinearLayout lookRow = new LinearLayout(this);
         lookRow.setPadding(0, dp(4), 0, 0);
         lookButton = menuButton(lookRow, "", 250, () -> {
@@ -575,6 +579,22 @@ public class OverlayService extends Service {
         t.setBackground(Glass.drawable(this, -1, color));
         t.setShadowLayer(4, 0, 1, Color.BLACK);
         return t;
+    }
+
+    private int profileIndex = -1;
+
+    private void nextConfig() {
+        java.util.List<Profiles.Profile> all = new Profiles(new java.io.File(getExternalFilesDir(null), "profiles")).list();
+        if (all.isEmpty()) { toast("Сохранённых конфигов нет"); return; }
+        profileIndex = (profileIndex + 1) % all.size();
+        Profiles.Profile p = all.get(profileIndex);
+        Config next = Config.load(p.file);
+        if (next == null) { toast("Конфиг повреждён"); return; }
+        next.paused = cfg.paused;
+        cfg = next;
+        save();
+        updateMenu();
+        toast("Конфиг: " + p.name);
     }
 
     private void openEditor() {
