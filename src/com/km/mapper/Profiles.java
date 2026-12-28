@@ -45,6 +45,15 @@ final class Profiles {
         layout.save(f);
     }
 
+    /** Файл пишется как есть: незнакомые строки из другой версии не теряются. */
+    void add(String name, byte[] data) throws IOException {
+        long id = System.currentTimeMillis();
+        File f = new File(dir, id + ".cfg");
+        while (f.exists()) f = new File(dir, ++id + ".cfg");
+        rename(f, name);
+        Files.write(f.toPath(), data);
+    }
+
     void rename(File profile, String name) throws IOException {
         Files.write(nameOf(profile).toPath(), name.getBytes(StandardCharsets.UTF_8));
     }

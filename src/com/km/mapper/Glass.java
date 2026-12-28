@@ -36,7 +36,8 @@ final class Glass {
     static int theme;
 
     static void load(Context c) {
-        theme = c.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("theme", GLASS);
+        theme = c.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("theme", MATERIAL);
+        theme = MATERIAL;
     }
 
     static void choose(Context c, int value) {

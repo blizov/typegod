@@ -123,6 +123,8 @@ public class MainActivity extends Activity {
         root.addView(screen);
         setContentView(root);
         openTab(state != null ? state.getInt("tab") : 0);
+        Updater.progress = this::installing;
+        if (state == null) receive(getIntent());
         Updater.check(this, result -> { });
 
         // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
@@ -245,20 +247,61 @@ public class MainActivity extends Activity {
         if (Updater.newApk != null) button(card, "Скачать новую версию", "ic_save",
                 () -> browse(Updater.newApk));
         button(card, "Репозиторий на GitHub", "ic_open", () -> browse(Updater.REPO));
+    }
 
-        card = card(settings);
-        card.addView(text("Дизайн", 20));
-        for (int t = 0; t < Glass.THEMES.length; t++) {
-            final int theme = t;
-            Button choice = button(card, (Glass.theme == t ? "● " : "") + Glass.THEMES[t],
-                    "ic_layers", () -> {
-                        if (Glass.theme == theme) return;
-                        Glass.choose(this, theme);
-                        OverlayService.restyle();
-                        recreate();
-                    });
-            if (Glass.theme == t) Glass.primary(choice);
+    private android.app.Dialog installDialog;
+    private android.widget.ProgressBar installBar;
+    private TextView installCount;
+
+    private void installing(int percent, int files) {
+        if (isFinishing() || isDestroyed()) return;
+        if (installDialog == null || !installDialog.isShowing()) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            installCount = text("", 16);
+            installBar = new android.widget.ProgressBar(this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            installBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Glass.accent()));
+            installBar.setScaleY(2.5f);
+            box.addView(installCount);
+            box.addView(installBar, new LinearLayout.LayoutParams(-1, Glass.dp(this, 24)));
+            installDialog = Glass.dialog(this, "Установка", box, "Скрыть", () -> { }, null);
+            installDialog.show();
         }
+        // файлы лежат в одном пакете и устанавливаются разом
+        installCount.setText((percent == 100 ? files : 0) + "/" + files + " файлов");
+        installBar.setProgress(percent);
+    }
+
+    private String other() {
+        return getPackageName().endsWith(".beta") ? "com.km.mapper" : "com.km.mapper.beta";
+    }
+
+    private void send(Profiles.Profile p) {
+        try {
+            startActivity(new Intent("com.km.mapper.IMPORT")
+                    .setClassName(other(), "com.km.mapper.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    .putExtra("name", p.name)
+                    .putExtra("text", java.nio.file.Files.readAllBytes(p.file.toPath())));
+        } catch (Exception e) {
+            toast("Не получилось перенести: вторая версия не установлена?");
+        }
+    }
+
+    private void receive(Intent intent) {
+        if (!"com.km.mapper.IMPORT".equals(intent.getAction())) return;
+        String name = intent.getStringExtra("name");
+        byte[] data = intent.getByteArrayExtra("text");
+        if (name == null || data == null || data.length > 500_000) return;
+        confirm("Импортировать конфиг «" + name + "»?", "Импортировать", () -> {
+            try {
+                profiles().add(name, data);
+                openTab(1);
+            } catch (java.io.IOException e) {
+                toast("Не удалось сохранить конфиг");
+            }
+        });
     }
 
     private void browse(String url) {
@@ -320,6 +363,8 @@ public class MainActivity extends Activity {
             button(row, "Удалить", "ic_delete", () -> confirm(
                     "Удалить «" + p.name + "»? Вернуть его будет нельзя.", "Удалить",
                     () -> store.delete(p.file)));
+            button(card, other().endsWith(".beta") ? "Перенести в Beta" : "Перенести в Stable",
+                    "ic_open", () -> send(p));
         }
 
     }
@@ -525,14 +570,19 @@ public class MainActivity extends Activity {
         Drawable image = getDrawable(getResources().getIdentifier(icon, "drawable", getPackageName()));
         int size = Glass.dp(this, 20);
         image.setBounds(0, 0, size, size);
-        b.setCompoundDrawablesRelative(image, null, null, null);
-        b.setCompoundDrawablePadding(Glass.dp(this, 8));
         b.setOnClickListener(v -> action.run());
         boolean row = box.getOrientation() == LinearLayout.HORIZONTAL;
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                row ? 0 : -1, Glass.dp(this, 48), row ? 1 : 0);
+                row ? 0 : -1, Glass.dp(this, row ? 64 : 56), row ? 1 : 0);
+        b.setAllCaps(false);
+        b.setTextSize(row ? 13 : 16);
+        b.setMaxLines(row ? 1 : 2);
+        b.setGravity(row ? android.view.Gravity.CENTER : android.view.Gravity.CENTER_VERTICAL);
+        b.setPadding(Glass.dp(this, row ? 4 : 24), Glass.dp(this, 6), Glass.dp(this, row ? 4 : 24), Glass.dp(this, 6));
+        b.setCompoundDrawablesRelative(row ? null : image, row ? image : null, null, null);
+        b.setCompoundDrawablePadding(Glass.dp(this, row ? 2 : 16));
         p.topMargin = Glass.dp(this, 8);
-        if (row) p.setMarginEnd(Glass.dp(this, 6));
+        if (row) p.setMargins(Glass.dp(this, 3), p.topMargin, Glass.dp(this, 3), 0);
         box.addView(b, p);
         return b;
     }

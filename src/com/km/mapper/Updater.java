@@ -17,6 +17,7 @@ final class Updater {
     static final String REPO = "https://github.com/blizov/typegod";
     static volatile String status = "Обновления ещё не проверялись";
     static volatile String newApk;
+    static volatile java.util.function.BiConsumer<Integer, Integer> progress;
 
     private static String channel(Context c) {
         return c.getPackageName().endsWith(".beta") ? "beta" : "stable";
@@ -57,12 +58,18 @@ final class Updater {
                 JSONObject p = v.optJSONObject("patch");
                 if (!newer && p != null && p.getInt("baseCode") == code(c)
                         && p.getInt("number") > installed(c)) {
+                    int files = Math.max(1, p.optInt("files", 1));
+                    report(0, files);
                     byte[] data = download(p.getString("url"));
                     if (!valid(c, p, data)) throw new SecurityException("неверная подпись патча");
                     write(file(c, "patch.jar"), data);
                     write(file(c, "patch.json"), p.toString().getBytes("UTF-8"));
+                    report(100, files);
                     text = "Патч " + p.getInt("number")
                             + " скачан. Остановите и снова запустите кеймаппер";
+                }
+                if (p == null && v.getInt("versionCode") == code(c) && file(c, "patch.jar").delete()) {
+                    text = "Патч откатан. Перезапустите кеймаппер";
                 }
                 status = text;
             } catch (Exception e) {
@@ -70,6 +77,12 @@ final class Updater {
             }
             new Handler(Looper.getMainLooper()).post(() -> done.accept(status));
         }).start();
+    }
+
+    private static void report(int percent, int files) {
+        java.util.function.BiConsumer<Integer, Integer> listener = progress;
+        if (listener != null) new Handler(Looper.getMainLooper())
+                .post(() -> listener.accept(percent, files));
     }
 
     private static JSONObject meta(Context c) throws Exception {
