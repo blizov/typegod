@@ -124,12 +124,12 @@ public class MainActivity extends Activity {
         setContentView(root);
         openTab(state != null ? state.getInt("tab") : 0);
         Updater.progress = this::installing;
-        if (state == null) receive(getIntent());
         Updater.check(this, result -> { });
 
         // при каждом запуске: если чего-то не хватает, показываем что именно и всю инструкцию
         String missing = report(false);
-        if (!missing.isEmpty()) show("Не всё готово", missing + "\n" + GUIDE);
+        if (state == null && "com.km.mapper.IMPORT".equals(getIntent().getAction())) receive(getIntent());
+        else if (!missing.isEmpty()) show("Не всё готово", missing + "\n" + GUIDE);
     }
 
     /** Ответ на окно разрешения Shizuku. */
