@@ -25,6 +25,11 @@ final class Profiles {
         File[] files = dir.listFiles((d, n) -> n.endsWith(".cfg"));
         if (files == null) return out;
         Arrays.sort(files);
+        List<String> order = order();   // новые, которых в списке ещё нет, идут в конец
+        Arrays.sort(files, java.util.Comparator.comparingInt((File f) -> {
+            int i = order.indexOf(f.getName());
+            return i < 0 ? Integer.MAX_VALUE : i;
+        }));
         for (File f : files) {
             String name;
             try {
@@ -35,6 +40,23 @@ final class Profiles {
             out.add(new Profile(f, name));
         }
         return out;
+    }
+
+    private List<String> order() {
+        try {
+            return Files.readAllLines(new File(dir, "order.txt").toPath(), StandardCharsets.UTF_8);
+        } catch (IOException e) { return new ArrayList<>(); }
+    }
+
+    void move(String from, String to) {
+        List<String> names = new ArrayList<>();
+        for (Profile p : list()) names.add(p.file.getName());
+        int target = names.indexOf(to);
+        if (target < 0 || !names.remove(from)) return;
+        names.add(target, from);
+        try {
+            Files.write(new File(dir, "order.txt").toPath(), names, StandardCharsets.UTF_8);
+        } catch (IOException ignored) { }
     }
 
     void create(String name, Config layout) throws IOException {

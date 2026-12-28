@@ -209,23 +209,11 @@ public class MainActivity extends Activity {
             else if (!ServerRunner.permitted()) Shizuku.requestPermission(1);
             else startPanel();
         }));
+        button(card, "Выбрать конфиг", "ic_folder", this::pickConfig);
         button(card, "Тестовый полигон", "ic_target",
                 () -> startActivity(new Intent(this, RangeActivity.class)));
         button(card, "Выключить панель", "ic_stop",
                 () -> stopService(new Intent(this, OverlayService.class)));
-
-        card = card(home);
-        card.addView(text("Настройка", 20));
-        button(card, "Разрешить поверх окон", "ic_layers", this::askOverlay);
-        button(card, "Разрешить уведомления", "ic_bell", () ->
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1));
-        button(card, "Открыть Shizuku", "ic_open", () -> open(SHIZUKU));
-        button(card, "Полная инструкция", "ic_help", () -> show("Инструкция", GUIDE));
-        button(card, "Скопировать лог краша", "ic_log", () -> {
-            String log = CrashLog.report(this);
-            if (log.isEmpty()) toast("Крашей не записано");
-            else copy(log);
-        });
     }
 
     // ---------- вкладка настроек ----------
@@ -250,9 +238,17 @@ public class MainActivity extends Activity {
             buildSettings();
         });
         card = card(settings);
-        card.addView(text("Приложение", 20));
-        button(card, "Разрешения", "ic_open", () -> startActivity(new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        card.addView(text("Настройка", 20));
+        button(card, "Разрешить поверх окон", "ic_layers", this::askOverlay);
+        button(card, "Разрешить уведомления", "ic_bell", () ->
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1));
+        button(card, "Открыть Shizuku", "ic_open", () -> open(SHIZUKU));
+        button(card, "Полная инструкция", "ic_help", () -> show("Инструкция", GUIDE));
+        button(card, "Скопировать лог краша", "ic_log", () -> {
+            String log = CrashLog.report(this);
+            if (log.isEmpty()) toast("Крашей не записано");
+            else copy(log);
+        });
         button(card, "Скопировать диагностику", "ic_save", () -> copy(report(true)));
         card = card(settings);
         card.addView(text("Связь", 20));
@@ -443,6 +439,7 @@ public class MainActivity extends Activity {
             card.addView(text(p.name, 20));
             card.addView(text(c == null ? "Файл повреждён"
                     : "Элементов: " + c.items.size() + ", макросов: " + c.macros(), 14));
+            draggable(card, p);
             LinearLayout row = new LinearLayout(this);
             card.addView(row);
             button(row, "Применить", "ic_check", () -> apply(p));
@@ -451,6 +448,39 @@ public class MainActivity extends Activity {
     }
 
     /** Всё редкое и личные настройки конфига — в отдельном окне. */
+    private void pickConfig() {
+        java.util.List<Profiles.Profile> all = profiles().list();
+        if (all.isEmpty()) { openTab(1); return; }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        for (Profiles.Profile p : all) button(box, p.name, "ic_check", () -> apply(p));
+        android.widget.ScrollView list = new android.widget.ScrollView(this);
+        list.addView(box);
+        present("Выбор конфига", list, "Закрыть", null, null);
+    }
+
+    /** Долгое нажатие на название поднимает карточку, отпускание ставит на место. */
+    private void draggable(LinearLayout card, Profiles.Profile p) {
+        TextView name = (TextView) card.getChildAt(0);
+        name.setText("☰  " + p.name);
+        name.setOnLongClickListener(v -> card.startDragAndDrop(null,
+                new View.DragShadowBuilder(card), p.file.getName(), 0));
+        card.setOnDragListener((v, e) -> {
+            if (e.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION) {
+                int[] at = new int[2];
+                v.getLocationOnScreen(at);
+                float y = at[1] + e.getY();
+                if (y < Glass.dp(this, 180)) scroll.scrollBy(0, -Glass.dp(this, 12));
+                if (y > root.getHeight() - Glass.dp(this, 100)) scroll.scrollBy(0, Glass.dp(this, 12));
+            }
+            if (e.getAction() == android.view.DragEvent.ACTION_DROP) {
+                profiles().move((String) e.getLocalState(), p.file.getName());
+                v.post(this::buildConfigs);
+            }
+            return true;
+        });
+    }
+
     private void tune(Profiles.Profile p) {
         Profiles store = profiles();
         Config c = Config.load(p.file);

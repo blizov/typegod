@@ -389,6 +389,14 @@ public class OverlayService extends Service {
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setPadding(dp(6), 0, 0, 0);
         head.addView(title, new LinearLayout.LayoutParams(0, dp(40), 1));
+        menuButton(head, "⋯", 44, () -> {
+            boolean show = logView.getVisibility() != View.VISIBLE;
+            logView.setVisibility(show ? View.VISIBLE : View.GONE);
+            diagButton.setVisibility(logView.getVisibility());
+            pointerButton.setVisibility(logView.getVisibility());
+            lookButton.setVisibility(logView.getVisibility());
+            updateMenu();
+        });
         menuButton(head, "—", 44, this::closeMenu);
         bar.addView(head, new LinearLayout.LayoutParams(dp(254), -2));
 
@@ -401,15 +409,27 @@ public class OverlayService extends Service {
         LinearLayout tools = new LinearLayout(this);
         tools.setPadding(0, dp(6), 0, 0);
         menuButton(tools, "✎ Раскладка", 123, this::openEditor);
-        menuButton(tools, "ⓘ Ещё", 123, () -> {
-            boolean show = logView.getVisibility() != View.VISIBLE;
-            logView.setVisibility(show ? View.VISIBLE : View.GONE);
-            diagButton.setVisibility(logView.getVisibility());
-            pointerButton.setVisibility(logView.getVisibility());
-            lookButton.setVisibility(logView.getVisibility());
-            updateMenu();
+        LinearLayout configList = new LinearLayout(this);
+        configList.setOrientation(LinearLayout.VERTICAL);
+        menuButton(tools, "📁 Конфиг ▾", 123, () -> {
+            boolean open = configList.getChildCount() == 0;
+            configList.removeAllViews();
+            if (!open) return;
+            java.util.List<Profiles.Profile> all =
+                    new Profiles(new java.io.File(getExternalFilesDir(null), "profiles")).list();
+            if (all.isEmpty()) toast("Сохранённых конфигов нет");
+            for (Profiles.Profile p : all) {
+                LinearLayout r = new LinearLayout(this);
+                r.setPadding(0, dp(4), 0, 0);
+                menuButton(r, p.name, 250, () -> {
+                    useConfig(p);
+                    configList.removeAllViews();
+                });
+                configList.addView(r);
+            }
         });
         bar.addView(tools);
+        bar.addView(configList);
 
         statusLine = menuText(11);
         bar.addView(statusLine, new LinearLayout.LayoutParams(dp(254), -2));
@@ -426,10 +446,6 @@ public class OverlayService extends Service {
         });
         pointerButton.setVisibility(View.GONE);
         bar.addView(pointerRow);
-        LinearLayout configRow = new LinearLayout(this);
-        configRow.setPadding(0, dp(4), 0, 0);
-        menuButton(configRow, "⇄ Следующий конфиг", 250, this::nextConfig);
-        bar.addView(configRow);
         LinearLayout lookRow = new LinearLayout(this);
         lookRow.setPadding(0, dp(4), 0, 0);
         lookButton = menuButton(lookRow, "", 250, () -> {
@@ -581,13 +597,7 @@ public class OverlayService extends Service {
         return t;
     }
 
-    private int profileIndex = -1;
-
-    private void nextConfig() {
-        java.util.List<Profiles.Profile> all = new Profiles(new java.io.File(getExternalFilesDir(null), "profiles")).list();
-        if (all.isEmpty()) { toast("Сохранённых конфигов нет"); return; }
-        profileIndex = (profileIndex + 1) % all.size();
-        Profiles.Profile p = all.get(profileIndex);
+    private void useConfig(Profiles.Profile p) {
         Config next = Config.load(p.file);
         if (next == null) { toast("Конфиг повреждён"); return; }
         next.paused = cfg.paused;
@@ -957,14 +967,23 @@ public class OverlayService extends Service {
             hint.setText(waiting >= 1 && waiting <= 4 ? "Клавиша " + dirs[waiting - 1]
                     : waiting == 5 ? "Клавиша захвата курсора"
                     : waiting == 6 ? "Клавиша тихого шага" : "Клавиша для этой кнопки");
-            if (waiting != 5) row(key(272), key(273), key(274));
-            int[][] rows = {
-                    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
-                    {16, 17, 18, 19, 20, 21, 22, 23, 24, 25},
-                    {30, 31, 32, 33, 34, 35, 36, 37, 38},
-                    {44, 45, 46, 47, 48, 49, 50},
-                    {42, 29, 56, 57}, {15, 58, 1, 41}, {59, 60, 61, 62, 63, 64}};
-            for (int[] codes : rows) {
+            String[] names = {"Мышь", "Буквы", "Цифры", "Другие"};
+            int[][][] groups = {
+                    {{272, 273, 274}},
+                    {{16, 17, 18, 19, 20, 21, 22, 23, 24, 25}, {30, 31, 32, 33, 34, 35, 36, 37, 38},
+                            {44, 45, 46, 47, 48, 49, 50}},
+                    {{2, 3, 4, 5, 6}, {7, 8, 9, 10, 11}},
+                    {{42, 29, 56, 57}, {15, 58, 1, 41}, {59, 60, 61, 62, 63, 64}}};
+            if (waiting == 5 && group == 0) group = 1;     // мышью курсор не переключают
+            View[] tabs = new View[names.length];
+            for (int g = 0; g < names.length; g++) {
+                final int which = g;
+                tabs[g] = button(names[g], () -> { group = which; render(); });
+                if (g == group) Glass.primary((Button) tabs[g]);
+                if (g == 0 && waiting == 5) tabs[g].setVisibility(View.GONE);
+            }
+            row(tabs);
+            for (int[] codes : groups[group]) {
                 View[] views = new View[codes.length];
                 for (int i = 0; i < codes.length; i++) views[i] = key(codes[i]);
                 row(views);
@@ -979,9 +998,11 @@ public class OverlayService extends Service {
         private void renderMain() {
             hint.setText(!message.isEmpty() ? message
                     : "Добавьте элемент или коснитесь кружка");
-            row(button("+Кнопка", () -> place("tap")), button("+Стик", () -> place("joy")),
-                    button("+Ходьба", () -> place("walk")));
-            row(button("+Обзор", () -> place("look")), button("+Макрос", () -> place("macro")));
+            if (adding) {
+                row(button("Кнопка", () -> add("tap")), button("Стик", () -> add("joy")),
+                        button("Ходьба", () -> add("walk")));
+                row(button("Обзор", () -> add("look")), button("Макрос", () -> add("macro")));
+            }
             if (selected != null) {
                 Config.Item item = selected;
                 Runnable delete = () -> {
@@ -1017,8 +1038,17 @@ public class OverlayService extends Service {
             }
             Button done = button("Готово", OverlayService.this::closeEditor);
             Glass.primary(done);
-            row(button("Курсор: " + keyName(cfg.toggleKey), () -> { waiting = 5; render(); }),
-                    button("Выключить", OverlayService.this::stopSelf), done);
+            row(button(adding ? "× Закрыть" : "+ Добавить", () -> { adding = !adding; render(); }),
+                    button("Курсор: " + keyName(cfg.toggleKey), () -> { waiting = 5; render(); }),
+                    done);
+        }
+
+        private boolean adding;
+        private int group = 1;
+
+        private void add(String type) {
+            adding = false;
+            place(type);
         }
 
         private void renderModes(Config.Item item) {
