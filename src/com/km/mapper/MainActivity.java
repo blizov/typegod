@@ -387,6 +387,7 @@ public class MainActivity extends Activity {
         Config now = Config.load(layoutFile());
         next.paused = now != null && now.paused;    // состояние панели не меняется
         next.pointer = now == null || now.pointer;
+        next.fixedLook = now == null || now.fixedLook;
         try {
             next.save(layoutFile());
             OverlayService.reload();

@@ -44,6 +44,7 @@ public class Config {
     }
 
     public boolean paused;
+    public boolean fixedLook = true;  // обзор всегда на своём пальце
     public boolean pointer = true;   // свой курсор, пока маппер остановлен
     public int toggleKey = 38;         // L
     public final List<Item> items = new ArrayList<>();
@@ -63,6 +64,7 @@ public class Config {
                 String[] p = line.trim().split(" ");
                 if (p[0].equals("v")) v2 = true;
                 else if (p[0].equals("paused")) c.paused = p[1].equals("1");
+                else if (p[0].equals("fixedlook")) c.fixedLook = p[1].equals("1");
                 else if (p[0].equals("pointer")) c.pointer = p[1].equals("1");
                 else if (p[0].equals("toggle")) c.toggleKey = Integer.parseInt(p[1]);
                 else if (p[0].equals("step")) {
@@ -103,6 +105,7 @@ public class Config {
         try (PrintWriter w = new PrintWriter(tmp)) {
             w.println("v 2");
             w.println("paused " + (paused ? 1 : 0));
+            w.println("fixedlook " + (fixedLook ? 1 : 0));
             w.println("pointer " + (pointer ? 1 : 0));
             w.println("toggle " + toggleKey);
             for (Item i : items) {

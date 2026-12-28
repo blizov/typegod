@@ -33,7 +33,7 @@ final class Glass {
 
     static final int GLASS = 0, MATERIAL = 1, ONEUI = 2;
     static final String[] THEMES = {"Liquid Glass", "Material 3 Expressive", "One UI"};
-    static int theme;
+    static int theme = MATERIAL;
 
     static void load(Context c) {
         theme = c.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("theme", MATERIAL);
