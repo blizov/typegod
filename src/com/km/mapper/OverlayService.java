@@ -485,6 +485,35 @@ public class OverlayService extends Service {
     private boolean moved;
     private View trash;
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (menu == null || menuOpen || !menu.isAttachedToWindow()) return;
+        place(false);
+        wm.updateViewLayout(menu, menuParams);
+    }
+
+    private boolean wide() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return m.widthPixels > m.heightPixels;
+    }
+
+    /** Отступ сверху, чтобы палка не пряталась под строкой состояния. */
+    private int statusBar() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(32);
+    }
+
+    /** Вертикально палка живёт только по бокам. */
+    private void keepOnSide() {
+        if (wide() || menuEdge < 2) return;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int edge = menuPos + dp(Slide.TOUCH_H) / 2 > m.widthPixels / 2 ? 1 : 0;
+        menuPos = menuEdge == 2 ? statusBar() + dp(40) : m.heightPixels * 2 / 3;
+        menuEdge = edge;
+        menuRight = edge == 1;
+        rememberMenu();
+    }
+
     /** Размер и место окна меню: панель или полоска, прижатая к своему краю. */
     private void place(boolean open) {
         shell.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -495,6 +524,7 @@ public class OverlayService extends Service {
             menuParams.y = menuY;
             return;
         }
+        keepOnSide();
         boolean flat = menuEdge >= 2;
         int w = dp(flat ? Slide.TOUCH_H : Slide.TOUCH_W), h = dp(flat ? Slide.TOUCH_W : Slide.TOUCH_H);
         line.setLayoutParams(new FrameLayout.LayoutParams(w, h));
@@ -505,7 +535,7 @@ public class OverlayService extends Service {
         menuParams.gravity = (menuEdge == 3 ? Gravity.BOTTOM : Gravity.TOP)
                 | (menuEdge == 1 ? Gravity.RIGHT : Gravity.LEFT);
         menuParams.x = flat ? at : 0;
-        menuParams.y = flat ? 0 : at;
+        menuParams.y = flat ? (menuEdge == 2 ? statusBar() : 0) : at;
     }
 
     private void openMenu() {
@@ -538,6 +568,7 @@ public class OverlayService extends Service {
     private void morph(boolean open) {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        keepOnSide();
         shell.setVisibility(View.VISIBLE);
         shell.measure(any, any);
         int pw = shell.getMeasuredWidth(), ph = shell.getMeasuredHeight();
@@ -545,14 +576,14 @@ public class OverlayService extends Service {
         int half = dp(Slide.TOUCH_H) / 2;
         int handle = Math.max(0, Math.min(menuPos, (flat ? m.widthPixels : m.heightPixels) - 2 * half));
         int x = Math.max(0, Math.min(handle + half - pw / 2, m.widthPixels - pw));
-        int fromX = flat ? x : dp(3), fromY = flat ? dp(3) : handle;
+        int fromX = flat ? x : dp(3), fromY = flat ? dp(3) + (menuEdge == 2 ? statusBar() : 0) : handle;
         if (open) {
             menuRight = menuEdge == 1 || flat && handle + half > m.widthPixels / 2;
             menuY = Math.max(0, Math.min(handle, m.heightPixels - ph));
         }
         // после перетаскивания панель стоит не там, где открылась: стартуем оттуда
         int toX = flat ? x : moved ? menuParams.x : dp(6);
-        int toY = flat ? dp(6) : menuY;
+        int toY = flat ? dp(6) + (menuEdge == 2 ? statusBar() : 0) : menuY;
         line.setVisibility(View.GONE);
         menuParams.gravity = (menuEdge == 3 ? Gravity.BOTTOM : Gravity.TOP)
                 | (menuEdge == 1 ? Gravity.RIGHT : Gravity.LEFT);
@@ -651,12 +682,12 @@ public class OverlayService extends Service {
         int x = menuParams.x, y = menuParams.y;
         int[] gap = {x, m.widthPixels - x - width, y, m.heightPixels - y - height};
         int best = 0;
-        for (int i = 1; i < 4; i++) if (gap[i] < gap[best]) best = i;
+        for (int i = 1; i < (wide() ? 4 : 2); i++) if (gap[i] < gap[best]) best = i;
         final int edge = best;
         // горизонтальная полоска шире вертикальной, поэтому берём центр
         int cx = x + width / 2, cy = y + height / 2;
         int tx = edge == 0 ? 0 : edge == 1 ? m.widthPixels - width : x;
-        int ty = edge == 2 ? 0 : edge == 3 ? m.heightPixels - height : y;
+        int ty = edge == 2 ? statusBar() : edge == 3 ? m.heightPixels - height : y;
         android.animation.ValueAnimator go = android.animation.ValueAnimator.ofFloat(0, 1);
         go.addUpdateListener(a -> {
             if (!menu.isAttachedToWindow() || menuOpen) return;
