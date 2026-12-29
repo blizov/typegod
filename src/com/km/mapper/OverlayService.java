@@ -131,6 +131,7 @@ public class OverlayService extends Service {
             editor = null;
         }
         if (menu != null) wm.removeView(menu);
+        if (trash != null) wm.removeView(trash);
         if (dot != null) wm.removeView(dot);
         cfg.paused = true;      // сервер отпустит клавиатуру и мышь
         save();
@@ -366,7 +367,9 @@ public class OverlayService extends Service {
 
     private void showMenu() {
         android.content.SharedPreferences ui = getSharedPreferences("ui", MODE_PRIVATE);
-        menuRight = ui.getBoolean("menuRight", false);
+        menuEdge = ui.getInt("edge", ui.getBoolean("menuRight", false) ? 1 : 0);
+        menuPos = ui.getInt("pos", ui.getInt("menuY", dp(40)));
+        menuRight = menuEdge == 1;
         if (menuY < 0) menuY = ui.getInt("menuY", dp(40));
         startShown = null;
         menu = new FrameLayout(this);
@@ -469,70 +472,213 @@ public class OverlayService extends Service {
         shell = new Slide.Reveal(this);
         shell.addView(barPanel, new FrameLayout.LayoutParams(-2, -2));
         line = new Slide.Line(this);
-        line.side(menuRight);
         menu.addView(shell, new FrameLayout.LayoutParams(-2, -2));
         menu.addView(line, new FrameLayout.LayoutParams(dp(Slide.TOUCH_W), dp(Slide.TOUCH_H)));
-        Slide.pull(line, () -> menuRight, new Slide.Pull() {
-            int from;
-            @Override public void open() { openMenu(); }
-            @Override public void start() { from = menuParams.y; }
-            @Override public void move(float dy) {
-                int limit = getResources().getDisplayMetrics().heightPixels - dp(Slide.TOUCH_H);
-                menuY = Math.max(0, Math.min(from + (int) dy, limit));
-                menuParams.y = menuY;
-                wm.updateViewLayout(menu, menuParams);
-            }
-            @Override public void end() { rememberMenu(); }
-        });
+        dragHandle();
         dragWindow(title);
         place(menuOpen);
         updateMenu();
         wm.addView(menu, menuParams);
-        if (menuOpen) shell.animate(true, menuRight, null);
     }
 
-    /** Размер и место окна меню: панель или полоска, прижатые к своему краю. */
+    private int menuEdge, menuPos;
+    private boolean moved;
+    private View trash;
+
+    /** Размер и место окна меню: панель или полоска, прижатая к своему краю. */
     private void place(boolean open) {
         shell.setVisibility(open ? View.VISIBLE : View.GONE);
-        line.setVisibility(open ? View.INVISIBLE : View.VISIBLE);
-        menuParams.gravity = Gravity.TOP | (menuRight ? Gravity.RIGHT : Gravity.LEFT);
-        menuParams.x = open ? dp(6) : 0;
-        menuParams.y = menuY;
+        line.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (open) {
+            menuParams.gravity = Gravity.TOP | (menuRight ? Gravity.RIGHT : Gravity.LEFT);
+            menuParams.x = dp(6);
+            menuParams.y = menuY;
+            return;
+        }
+        boolean flat = menuEdge >= 2;
+        int w = dp(flat ? Slide.TOUCH_H : Slide.TOUCH_W), h = dp(flat ? Slide.TOUCH_W : Slide.TOUCH_H);
+        line.setLayoutParams(new FrameLayout.LayoutParams(w, h));
+        line.edge(menuEdge);
+        int limit = flat ? getResources().getDisplayMetrics().widthPixels - w
+                : getResources().getDisplayMetrics().heightPixels - h;
+        int at = Math.max(0, Math.min(menuPos, limit));
+        menuParams.gravity = (menuEdge == 3 ? Gravity.BOTTOM : Gravity.TOP)
+                | (menuEdge == 1 ? Gravity.RIGHT : Gravity.LEFT);
+        menuParams.x = flat ? at : 0;
+        menuParams.y = flat ? 0 : at;
     }
 
     private void openMenu() {
         if (menuOpen) return;
         menuOpen = true;
-        place(true);
-        wm.updateViewLayout(menu, menuParams);
+        moved = false;
+        morph(true);
         updateMenu();
-        shell.animate(true, menuRight, null);
         Slide.Reveal.stagger(bar, menuRight);
     }
 
     private void closeMenu() {
         if (!menuOpen) return;
         menuOpen = false;
-        // полоска уедет к тому краю, к которому панель ближе
-        int[] at = new int[2];
-        menu.getLocationOnScreen(at);
-        int screen = getResources().getDisplayMetrics().widthPixels;
-        menuRight = at[0] + menu.getWidth() / 2 > screen / 2;
-        menuY = Math.max(0, at[1]);
-        rememberMenu();
-        Slide.Reveal closing = shell;
-        closing.animate(false, menuRight, () -> {
-            if (menuOpen || closing != shell || !menu.isAttachedToWindow()) return;
-            line.side(menuRight);
+        if (moved) {                    // панель перетаскивали: палка уйдёт к ближнему боку
+            int[] at = new int[2];
+            menu.getLocationOnScreen(at);
+            menuEdge = at[0] + menu.getWidth() / 2
+                    > getResources().getDisplayMetrics().widthPixels / 2 ? 1 : 0;
+            menuPos = menuY = Math.max(0, at[1]);
+            menuRight = menuEdge == 1;          // отступ считаем уже от нового края
+            menuParams.x = menuRight ? Math.max(0,
+                    getResources().getDisplayMetrics().widthPixels - at[0] - menu.getWidth()) : at[0];
+            rememberMenu();
+        }
+        morph(false);
+    }
+
+    /** Панель вырастает из палки и сжимается в неё, а окно едет вместе с формой. */
+    private void morph(boolean open) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        shell.setVisibility(View.VISIBLE);
+        shell.measure(any, any);
+        int pw = shell.getMeasuredWidth(), ph = shell.getMeasuredHeight();
+        boolean flat = menuEdge >= 2;
+        int half = dp(Slide.TOUCH_H) / 2;
+        int handle = Math.max(0, Math.min(menuPos, (flat ? m.widthPixels : m.heightPixels) - 2 * half));
+        int x = Math.max(0, Math.min(handle + half - pw / 2, m.widthPixels - pw));
+        int fromX = flat ? x : dp(3), fromY = flat ? dp(3) : handle;
+        if (open) {
+            menuRight = menuEdge == 1 || flat && handle + half > m.widthPixels / 2;
+            menuY = Math.max(0, Math.min(handle, m.heightPixels - ph));
+        }
+        // после перетаскивания панель стоит не там, где открылась: стартуем оттуда
+        int toX = flat ? x : moved ? menuParams.x : dp(6);
+        int toY = flat ? dp(6) : menuY;
+        line.setVisibility(View.GONE);
+        menuParams.gravity = (menuEdge == 3 ? Gravity.BOTTOM : Gravity.TOP)
+                | (menuEdge == 1 ? Gravity.RIGHT : Gravity.LEFT);
+        shell.step = t -> {
+            if (!menu.isAttachedToWindow()) return;
+            bar.setAlpha(Math.max(0, (t - 0.3f) / 0.7f));   // содержимое гаснет раньше формы
+            menuParams.x = Math.round(fromX + (toX - fromX) * t);
+            menuParams.y = Math.round(fromY + (toY - fromY) * t);
+            wm.updateViewLayout(menu, menuParams);
+        };
+        Slide.Reveal moving = shell;
+        moving.morph(open, menuEdge, handle + half - x - half, () -> {
+            moving.step = null;
+            if (menuOpen != open || moving != shell || !menu.isAttachedToWindow()) return;
+            if (open) return;
             place(false);
             wm.updateViewLayout(menu, menuParams);
-            line.pop();
         });
     }
 
     private void rememberMenu() {
         getSharedPreferences("ui", MODE_PRIVATE).edit()
-                .putBoolean("menuRight", menuRight).putInt("menuY", menuY).apply();
+                .putInt("edge", menuEdge).putInt("pos", menuPos).apply();
+    }
+
+    /** Полоска: касание открывает, ведение таскает по экрану, корзина выключает панель. */
+    private void dragHandle() {
+        line.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy;
+            boolean dragging, over, wasOver;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                float x = e.getRawX(), y = e.getRawY();
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        sx = x;
+                        sy = y;
+                        dragging = over = wasOver = false;
+                        line.press(true);
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!dragging && Math.hypot(x - sx, y - sy) < dp(10)) break;
+                        if (!dragging) {
+                            dragging = true;
+                            showTrash();
+                        }
+                        menuParams.gravity = Gravity.TOP | Gravity.LEFT;
+                        menuParams.x = Math.max(0, (int) x - v.getWidth() / 2);
+                        menuParams.y = Math.max(0, (int) y - v.getHeight() / 2);
+                        wm.updateViewLayout(menu, menuParams);
+                        int[] at = new int[2];
+                        trash.getLocationOnScreen(at);
+                        over = Math.hypot(x - at[0] - dp(36), y - at[1] - dp(36)) < dp(70);
+                        if (over != wasOver) {
+                            wasOver = over;
+                            trash.animate().scaleX(over ? 1.35f : 1).scaleY(over ? 1.35f : 1)
+                                    .setDuration(180).setInterpolator(new OvershootInterpolator(2));
+                            line.press(true);
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        line.press(false);
+                        boolean released = e.getActionMasked() == MotionEvent.ACTION_UP;
+                        if (!dragging) {
+                            if (released) openMenu();
+                            break;
+                        }
+                        wm.removeView(trash);
+                        trash = null;
+                        if (over && released) stopSelf();
+                        else snap(v.getWidth(), v.getHeight());
+                        break;
+                    default:
+                        break;
+                }
+                return true;
+            }
+        });
+    }
+
+    private void showTrash() {
+        trash = circle("🗑", 0xE6B3261E);
+        ((TextView) trash).setTextSize(28);
+        WindowManager.LayoutParams p = params(dp(72), dp(72),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        p.x = 0;
+        p.y = dp(48);
+        wm.addView(trash, p);
+        pop(trash);
+    }
+
+    /** Плавно доезжает до ближайшего края. */
+    private void snap(int width, int height) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int x = menuParams.x, y = menuParams.y;
+        int[] gap = {x, m.widthPixels - x - width, y, m.heightPixels - y - height};
+        int best = 0;
+        for (int i = 1; i < 4; i++) if (gap[i] < gap[best]) best = i;
+        final int edge = best;
+        // горизонтальная полоска шире вертикальной, поэтому берём центр
+        int cx = x + width / 2, cy = y + height / 2;
+        int tx = edge == 0 ? 0 : edge == 1 ? m.widthPixels - width : x;
+        int ty = edge == 2 ? 0 : edge == 3 ? m.heightPixels - height : y;
+        android.animation.ValueAnimator go = android.animation.ValueAnimator.ofFloat(0, 1);
+        go.addUpdateListener(a -> {
+            if (!menu.isAttachedToWindow() || menuOpen) return;
+            float t = (float) a.getAnimatedValue();
+            menuParams.x = Math.round(x + (tx - x) * t);
+            menuParams.y = Math.round(y + (ty - y) * t);
+            wm.updateViewLayout(menu, menuParams);
+        });
+        go.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (!menu.isAttachedToWindow() || menuOpen) return;
+                menuEdge = edge;
+                menuPos = edge >= 2 ? Math.max(0, cx - dp(Slide.TOUCH_H) / 2)
+                        : Math.max(0, cy - dp(Slide.TOUCH_H) / 2);
+                rememberMenu();
+                place(false);
+                wm.updateViewLayout(menu, menuParams);
+                line.pop();
+            }
+        });
+        go.setInterpolator(new OvershootInterpolator(0.9f));
+        go.setDuration(360).start();
     }
 
     private Button menuButton(LinearLayout row, String text, int width, Runnable action) {

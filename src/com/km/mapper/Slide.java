@@ -24,6 +24,7 @@ final class Slide {
         private ValueAnimator growing;
         private float grow;
         private boolean right;
+        private int edge;
         private int color = Color.WHITE;
 
         Line(Context c) {
@@ -33,6 +34,13 @@ final class Slide {
 
         void side(boolean right) {
             this.right = right;
+            edge = right ? 1 : 0;
+            invalidate();
+        }
+
+        /** 0 — слева, 1 — справа, 2 — сверху, 3 — снизу. */
+        void edge(int value) {
+            edge = value;
             invalidate();
         }
 
@@ -55,23 +63,32 @@ final class Slide {
 
         /** Появление: вытягивается и пружинит на место. */
         void pop() {
-            setScaleY(1.5f);
+            if (edge >= 2) setScaleX(1.5f);
+            else setScaleY(1.5f);
             setAlpha(0.4f);
-            animate().scaleY(1).alpha(1).setDuration(300).setInterpolator(new OvershootInterpolator(3));
+            animate().scaleX(1).scaleY(1).alpha(1).setDuration(300).setInterpolator(new OvershootInterpolator(3));
         }
 
         @Override protected void onDraw(Canvas c) {
             float u = getResources().getDisplayMetrics().density;
             float w = LINE_W * u * (1 + 0.8f * grow), h = LINE_H * u * (1 + 0.12f * grow);
-            float x = right ? getWidth() - w - 3 * u : 3 * u, y = (getHeight() - h) / 2;
+            float x = edge == 1 ? getWidth() - w - 3 * u : 3 * u, y = (getHeight() - h) / 2;
+            if (edge >= 2) {
+                float thick = w;
+                w = h;
+                h = thick;
+                x = (getWidth() - w) / 2;
+                y = edge == 2 ? 3 * u : getHeight() - h - 3 * u;
+            }
             pill.set(x, y, x + w, y + h);
+            float round = Math.min(w, h) / 2;
             p.setStyle(Paint.Style.FILL);
             p.setColor(color);
-            c.drawRoundRect(pill, w / 2, w / 2, p);
+            c.drawRoundRect(pill, round, round, p);
             p.setStyle(Paint.Style.STROKE);             // видна и на светлом, и на тёмном
             p.setStrokeWidth(u);
             p.setColor(0x88000000);
-            c.drawRoundRect(pill, w / 2, w / 2, p);
+            c.drawRoundRect(pill, round, round, p);
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -133,7 +150,8 @@ final class Slide {
     /** Обёртка панели: её контур растёт из полоски до полного размера и сжимается обратно. */
     static final class Reveal extends FrameLayout {
         private float t = 1;
-        private boolean right;
+        private int edge, pill;                       // край и место горизонтальной палки
+        java.util.function.Consumer<Float> step;      // чтобы окно ехало вместе с формой
         private ValueAnimator running;
 
         Reveal(Context c) {
@@ -144,9 +162,18 @@ final class Slide {
                     int w = v.getWidth(), h = v.getHeight();
                     int lw = Math.round(LINE_W * u), lh = Math.min(h, Math.round(LINE_H * u));
                     int top = Math.min(Math.round((TOUCH_H - LINE_H) / 2f * u), h - lh);
+                    if (edge >= 2) {
+                        int across = Math.min(w, Math.round(LINE_H * u));
+                        int pw = Math.round(across + (w - across) * t);
+                        int ph = Math.round(lw + (h - lw) * t);
+                        int px = Math.round(Math.max(0, Math.min(pill, w - across)) * (1 - t));
+                        int py = edge == 2 ? 0 : h - ph;
+                        o.setRoundRect(px, py, px + pw, py + ph, lw / 2f + (26 * u - lw / 2f) * t);
+                        return;
+                    }
                     int cw = Math.round(lw + (w - lw) * t), ch = Math.round(lh + (h - lh) * t);
                     int cy = Math.round(top * (1 - t));
-                    int cx = right ? w - cw : 0;
+                    int cx = edge == 1 ? w - cw : 0;
                     float radius = lw / 2f + (26 * u - lw / 2f) * t;
                     o.setRoundRect(cx, cy, cx + cw, cy + ch, radius);
                 }
@@ -167,17 +194,24 @@ final class Slide {
             setClipToOutline(t < 1);
             invalidateOutline();
             invalidate();
+            if (step != null) step.accept(t);
         }
 
         void animate(boolean open, boolean toRight, Runnable end) {
+            morph(open, toRight ? 1 : 0, 0, end);
+        }
+
+        void morph(boolean open, int toEdge, int pillX, Runnable end) {
             if (running != null) {
                 running.removeAllListeners();
                 running.cancel();
             }
-            right = toRight;
+            edge = toEdge;
+            pill = pillX;
             set(open ? 0 : t);
-            running = ValueAnimator.ofFloat(t, open ? 1 : 0).setDuration(open ? 380 : 260);
-            running.setInterpolator(new PathInterpolator(0.2f, 0, 0, 1));
+            running = ValueAnimator.ofFloat(t, open ? 1 : 0).setDuration(open ? 440 : 340);
+            running.setInterpolator(open ? new PathInterpolator(0.2f, 0, 0, 1)
+                    : new PathInterpolator(0.4f, 0, 0.1f, 1));
             running.addUpdateListener(a -> set((float) a.getAnimatedValue()));
             running.addListener(new AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(Animator a) {
