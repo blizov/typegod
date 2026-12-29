@@ -527,6 +527,7 @@ public class OverlayService extends Service {
         keepOnSide();
         boolean flat = menuEdge >= 2;
         int w = dp(flat ? Slide.TOUCH_H : Slide.TOUCH_W), h = dp(flat ? Slide.TOUCH_W : Slide.TOUCH_H);
+        if (menuEdge == 2) h += statusBar();
         line.setLayoutParams(new FrameLayout.LayoutParams(w, h));
         line.edge(menuEdge);
         int limit = flat ? getResources().getDisplayMetrics().widthPixels - w
@@ -535,7 +536,7 @@ public class OverlayService extends Service {
         menuParams.gravity = (menuEdge == 3 ? Gravity.BOTTOM : Gravity.TOP)
                 | (menuEdge == 1 ? Gravity.RIGHT : Gravity.LEFT);
         menuParams.x = flat ? at : 0;
-        menuParams.y = flat ? (menuEdge == 2 ? statusBar() : 0) : at;
+        menuParams.y = flat ? 0 : at;
     }
 
     private void openMenu() {
@@ -576,7 +577,7 @@ public class OverlayService extends Service {
         int half = dp(Slide.TOUCH_H) / 2;
         int handle = Math.max(0, Math.min(menuPos, (flat ? m.widthPixels : m.heightPixels) - 2 * half));
         int x = Math.max(0, Math.min(handle + half - pw / 2, m.widthPixels - pw));
-        int fromX = flat ? x : dp(3), fromY = flat ? dp(3) + (menuEdge == 2 ? statusBar() : 0) : handle;
+        int fromX = flat ? x : dp(3), fromY = flat ? dp(3) : handle;
         if (open) {
             menuRight = menuEdge == 1 || flat && handle + half > m.widthPixels / 2;
             menuY = Math.max(0, Math.min(handle, m.heightPixels - ph));
@@ -687,7 +688,7 @@ public class OverlayService extends Service {
         // горизонтальная полоска шире вертикальной, поэтому берём центр
         int cx = x + width / 2, cy = y + height / 2;
         int tx = edge == 0 ? 0 : edge == 1 ? m.widthPixels - width : x;
-        int ty = edge == 2 ? statusBar() : edge == 3 ? m.heightPixels - height : y;
+        int ty = edge == 2 ? 0 : edge == 3 ? m.heightPixels - height : y;
         android.animation.ValueAnimator go = android.animation.ValueAnimator.ofFloat(0, 1);
         go.addUpdateListener(a -> {
             if (!menu.isAttachedToWindow() || menuOpen) return;
